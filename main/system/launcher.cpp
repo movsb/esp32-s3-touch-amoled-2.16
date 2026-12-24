@@ -1,5 +1,6 @@
 #include "launcher.hpp"
 #include "safe_area.hpp"
+#include "screen_calibration.hpp"
 #include "lvgl.h"
 #include "audio.hpp"
 #include "codex_app.hpp"
@@ -21,7 +22,7 @@
 
 namespace launcher {
 namespace {
-enum App { home, codex, fft, dial, bars, wifi };
+enum App { home, codex, fft, dial, bars, wifi, calibration };
 bool is_audio(App app) { return app >= fft && app <= bars; }
 std::atomic<int> requested{home};
 EventGroupHandle_t events;
@@ -110,6 +111,10 @@ void switch_to(App next)
 		lv_screen_load(desktop);
 		wifi_app::stop();
 	}
+	if (current == calibration) {
+		lv_screen_load(desktop);
+		screen_calibration::stop();
+	}
 	ui::activate(false);
 	if (audio_screen)
 		meter_ui::activate(false);
@@ -119,6 +124,8 @@ void switch_to(App next)
 		ui::activate(true);
 	} else if (next == wifi) {
 		wifi_app::start();
+	} else if (next == calibration) {
+		screen_calibration::start();
 	} else {
 		if (!audio_screen) {
 			audio_screen = lv_obj_create(nullptr);
@@ -179,6 +186,7 @@ bool start(bool power_ok)
 		{dial, "VU Dial", LV_SYMBOL_VOLUME_MAX, 0xd29543},
 		{bars, "VU Bars", LV_SYMBOL_BARS, 0x278db3},
 		{wifi, "WiFi Test", LV_SYMBOL_WIFI, 0x167c77},
+		{calibration, "Screen Test", LV_SYMBOL_PLUS, 0x68798c},
 	};
 	constexpr int icon_size = 82;
 	constexpr int icon_radius = 23;

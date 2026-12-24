@@ -96,9 +96,10 @@ static void scan(int rssi, bool ok = true)
 	wifi_scanner::pending = true;
 	launcher::poll();
 }
-static void save(const char *path)
+static void save(const char *path, bool uses_safe_area = true)
 {
-	check_safe_area(lv_screen_active());
+	if (uses_safe_area)
+		check_safe_area(lv_screen_active());
 	lv_refr_now(nullptr);
 	auto *file = std::fopen(path, "wb");
 	assert(file);
@@ -126,20 +127,20 @@ int main()
 	});
 	assert(launcher::start(true));
 	auto *desktop = lv_screen_active();
-	std::array<lv_obj_t *, 5> icons{};
+	std::array<lv_obj_t *, 6> icons{};
 	unsigned count = 0;
 	for (uint32_t i = 0; i < lv_obj_get_child_count(safe_area::content(desktop)); ++i) {
 		auto *child = lv_obj_get_child(safe_area::content(desktop), i);
 		if (lv_obj_check_type(child, &lv_button_class))
 			icons.at(count++) = child;
 	}
-	assert(count == 5);
+	assert(count == 6);
 	assert(!launcher::codex_active() && !audio::active && audio::starts == 0);
 	lv_refr_now(display);
 	save("/tmp/amoled-desktop.ppm");
 	const auto desktop_pixels = pixels;
 	for (int cycle = 0; cycle < 5; ++cycle) {
-		for (int app = 0; app < 5; ++app) {
+		for (int app = 0; app < 6; ++app) {
 			lv_obj_send_event(icons[app], LV_EVENT_CLICKED, nullptr);
 			launcher::poll();
 			launcher::poll(); // Complete the cooperative Codex-to-scanner handoff.
@@ -172,7 +173,38 @@ int main()
 		}
 	}
 	assert(audio::starts == 1);
-	std::puts("Desktop: 25 app launches, GPIO18 debounce/Home, pause/resume, hidden Codex results passed");
+	std::puts("Desktop: 30 app launches, GPIO18 debounce/Home, pause/resume, hidden Codex results passed");
+	lv_obj_send_event(icons[5], LV_EVENT_CLICKED, nullptr);
+	launcher::poll();
+	assert(find_label(lv_screen_active(), "438 x 438 px"));
+	auto adjust_square = [&](const char *caption, int count) {
+		auto *control = lv_obj_get_parent(find_label(lv_screen_active(), caption));
+		for (int i = 0; i < count; ++i)
+			lv_obj_send_event(control, LV_EVENT_SHORT_CLICKED, nullptr);
+	};
+	auto check_square = [&](int side) {
+		lv_obj_update_layout(lv_screen_active());
+		lv_area_t square;
+		lv_obj_get_coords(lv_obj_get_child(lv_screen_active(), 0), &square);
+		assert(lv_area_get_width(&square) == side && lv_area_get_height(&square) == side);
+		assert(square.x1 == (480 - side) / 2 && square.y1 == (480 - side) / 2);
+	};
+	check_square(438);
+	save("/tmp/amoled-screen-test.ppm", false);
+	adjust_square("+", 50);
+	check_square(480);
+	assert(find_label(lv_screen_active(), "480 x 480 px"));
+	adjust_square("-", 250);
+	check_square(240);
+	assert(find_label(lv_screen_active(), "240 x 240 px"));
+	adjust_square("+", 198);
+	check_square(438);
+	home();
+	lv_obj_send_event(icons[5], LV_EVENT_CLICKED, nullptr);
+	launcher::poll();
+	assert(find_label(lv_screen_active(), "438 x 438 px"));
+	home();
+	std::puts("Screen calibration: full-screen centered square, 1px steps, size limits, exit and reopen passed");
 	const int codex_starts = codex_app::starts;
 	const int codex_stops = codex_app::stops;
 	// A live foreground app is never reclaimed, even after a full minute.

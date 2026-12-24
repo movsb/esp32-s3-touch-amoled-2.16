@@ -1,6 +1,6 @@
 idf_component_register(
 	SRCS main.cpp
-		system/launcher.cpp system/power.cpp system/display.cpp
+		system/launcher.cpp system/power.cpp system/display.cpp system/screen_calibration.cpp
 		apps/codex/codex_app.cpp apps/codex/ui.cpp apps/codex/network.cpp apps/codex/account.cpp
 		apps/audio/audio.cpp apps/audio/meter_ui.cpp apps/audio/spectrum_ui.cpp
 		apps/wifi/scanner.cpp apps/wifi/wifi_app.cpp
