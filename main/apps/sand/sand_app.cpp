@@ -232,7 +232,9 @@ void pause()
 
 void destroy()
 {
-	sand_motion::stop();
+	// Paused apps have released the shared IMU; another app may own it now.
+	if (sensor)
+		sand_motion::stop();
 	if (screen)
 		lv_obj_delete(screen);
 	screen = field = status = level_button = nullptr;

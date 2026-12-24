@@ -143,20 +143,20 @@ int main()
 	});
 	assert(launcher::start(true));
 	auto *desktop = lv_screen_active();
-	std::array<lv_obj_t *, 7> icons{};
+	std::array<lv_obj_t *, 8> icons{};
 	unsigned count = 0;
 	for (uint32_t i = 0; i < lv_obj_get_child_count(safe_area::content(desktop)); ++i) {
 		auto *child = lv_obj_get_child(safe_area::content(desktop), i);
 		if (lv_obj_check_type(child, &lv_button_class))
 			icons.at(count++) = child;
 	}
-	assert(count == 7);
+	assert(count == 8);
 	assert(!launcher::codex_active() && !audio::active && audio::starts == 0);
 	lv_refr_now(display);
 	save("/tmp/amoled-desktop.ppm");
 	const auto desktop_pixels = pixels;
 	for (int cycle = 0; cycle < 5; ++cycle) {
-		for (int app = 0; app < 7; ++app) {
+		for (int app = 0; app < 8; ++app) {
 			lv_obj_send_event(icons[app], LV_EVENT_CLICKED, nullptr);
 			launcher::poll();
 			launcher::poll(); // Complete the cooperative Codex-to-scanner handoff.
@@ -189,7 +189,7 @@ int main()
 		}
 	}
 	assert(audio::starts == 1);
-	std::puts("Desktop: 35 app launches, GPIO18 debounce/Home, pause/resume, hidden Codex results passed");
+	std::puts("Desktop: 40 app launches, GPIO18 debounce/Home, pause/resume, hidden Codex results passed");
 	lv_obj_send_event(icons[5], LV_EVENT_CLICKED, nullptr);
 	launcher::poll();
 	assert(find_label(lv_screen_active(), "438 x 438 px"));
@@ -378,6 +378,95 @@ int main()
 	sand_motion::storage_ok = true;
 	home();
 	std::puts("Sand UI: level capture/save/failure/cancel/timeout, stationary rendering, tilt, tools, reset, manual gravity, pause, 60s reclaim, missing IMU and recovery passed");
+
+	// Hourglass: feed actual accelerometer readings through the launcher and LVGL.
+	sand_motion::sample = {0, 1, 0};
+	lv_obj_send_event(icons[7], LV_EVENT_CLICKED, nullptr);
+	launcher::poll();
+	auto hold_hourglass = [&](float y, float z = 0, int frames = 10) {
+		sand_motion::sample = {0, y, z};
+		for (int i = 0; i < frames; ++i) { advance(40); launcher::poll(); }
+	};
+	hold_hourglass(1);
+	assert(find_label(lv_screen_active(), "FLIP TO START"));
+	assert(find_label(lv_screen_active(), "01:00"));
+	hold_hourglass(-1);
+	assert(find_label(lv_screen_active(), "FLOWING"));
+	assert(lv_obj_get_style_transform_rotation(safe_area::content(lv_screen_active()), LV_PART_MAIN) == 1800);
+	save("/tmp/amoled-hourglass-flipped.ppm");
+	// The visible Pause button moves to the top after rotation; touch must follow it.
+	auto *hourglass_pointer = lv_indev_create();
+	lv_indev_set_type(hourglass_pointer, LV_INDEV_TYPE_POINTER);
+	lv_indev_set_display(hourglass_pointer, display);
+	lv_indev_set_read_cb(hourglass_pointer, [](lv_indev_t *, lv_indev_data_t *data) {
+		data->point = pointer_position;
+		data->state = pointer_down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+	});
+	pointer_position = {240, 80};
+	pointer_down = true;
+	lv_indev_read(hourglass_pointer);
+	pointer_down = false;
+	lv_indev_read(hourglass_pointer);
+	assert(find_label(lv_screen_active(), "PAUSED"));
+	click("Resume");
+	assert(find_label(lv_screen_active(), "MANUAL TIMER"));
+	lv_indev_delete(hourglass_pointer);
+	hold_hourglass(1);
+	assert(find_label(lv_screen_active(), "FLOWING"));
+	assert(lv_obj_get_style_transform_rotation(safe_area::content(lv_screen_active()), LV_PART_MAIN) == 0);
+	hold_hourglass(1, 0, 25);
+	assert(find_label(lv_screen_active(), "00:59"));
+	save("/tmp/amoled-hourglass.ppm");
+	hold_hourglass(0, 1);
+	assert(find_label(lv_screen_active(), "PAUSED"));
+	lv_refr_now(display);
+	const auto hourglass_paused_pixels = pixels;
+	hold_hourglass(0, 1, 50);
+	lv_refr_now(display);
+	assert(pixels == hourglass_paused_pixels);
+	hold_hourglass(1);
+	assert(find_label(lv_screen_active(), "FLOWING"));
+	click("+");
+	assert(find_label(lv_screen_active(), "03:00") && find_label(lv_screen_active(), "3 MIN"));
+	click("-");
+	hold_hourglass(0, 1);
+	click("Start");
+	hold_hourglass(0, 1, 25);
+	assert(find_label(lv_screen_active(), "00:59") && find_label(lv_screen_active(), "MANUAL TIMER"));
+	advance(61000); launcher::poll();
+	assert(find_label(lv_screen_active(), "TIME'S UP") && find_label(lv_screen_active(), "00:00"));
+	save("/tmp/amoled-hourglass-done.ppm");
+	// Each background cleanup must leave the foreground app's shared IMU alive.
+	lv_obj_send_event(icons[6], LV_EVENT_CLICKED, nullptr);
+	launcher::poll();
+	advance(61000); launcher::poll();
+	assert(sand_motion::active && find_label(lv_screen_active(), "TILT"));
+	lv_obj_send_event(icons[7], LV_EVENT_CLICKED, nullptr);
+	launcher::poll();
+	hold_hourglass(1); hold_hourglass(-1);
+	assert(find_label(lv_screen_active(), "FLOWING"));
+	advance(61000); launcher::poll();
+	assert(sand_motion::active && find_label(lv_screen_active(), "TIME'S UP"));
+	auto *hourglass_screen = lv_screen_active();
+	home();
+	const int hourglass_reads = sand_motion::reads;
+	advance(59000); launcher::poll();
+	assert(!sand_motion::active && sand_motion::reads == hourglass_reads);
+	lv_obj_send_event(icons[7], LV_EVENT_CLICKED, nullptr);
+	launcher::poll();
+	assert(lv_screen_active() == hourglass_screen && find_label(hourglass_screen, "00:00"));
+	home();
+	advance(60001); launcher::poll();
+	sand_motion::available = false;
+	lv_obj_send_event(icons[7], LV_EVENT_CLICKED, nullptr);
+	launcher::poll();
+	assert(find_label(lv_screen_active(), "IMU OFF / TAP START"));
+	click("Start");
+	advance(1000); launcher::poll();
+	assert(find_label(lv_screen_active(), "00:59"));
+	home();
+	sand_motion::available = true;
+	std::puts("Hourglass UI: flip/restart, rotated pointer input, exact countdown, flat pause, presets, finish, sensor fallback, shared IMU cleanup and 60s retention passed");
 
 	// A pending Codex request must finish before the scanner acquires WiFi.
 	lv_obj_send_event(icons[0], LV_EVENT_CLICKED, nullptr);

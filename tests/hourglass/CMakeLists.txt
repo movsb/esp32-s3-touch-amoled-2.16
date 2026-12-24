@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.16)
+project(hourglass_tests CXX)
+set(CMAKE_CXX_STANDARD 20)
+add_executable(hourglass model.cpp)
+target_include_directories(hourglass PRIVATE ../../main/apps/hourglass ../../main/apps/sand)
+target_compile_options(hourglass PRIVATE -Wall -Wextra -Werror -UNDEBUG)
+enable_testing()
+add_test(NAME model COMMAND hourglass)

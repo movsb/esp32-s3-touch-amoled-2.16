@@ -8,6 +8,7 @@
 #include "ui.hpp"
 #include "wifi_app.hpp"
 #include "sand_app.hpp"
+#include "hourglass_app.hpp"
 #include "bsp/esp-bsp.h"
 #include "driver/gpio.h"
 #include "esp_timer.h"
@@ -23,7 +24,7 @@
 
 namespace launcher {
 namespace {
-enum App { home, codex, fft, dial, bars, wifi, calibration, sandbox };
+enum App { home, codex, fft, dial, bars, wifi, calibration, sandbox, hourglass };
 bool is_audio(App app) { return app >= fft && app <= bars; }
 std::atomic<int> requested{home};
 EventGroupHandle_t events;
@@ -114,6 +115,8 @@ void switch_to(App next)
 	}
 	if (current == sandbox)
 		sand_app::pause();
+	if (current == hourglass)
+		hourglass_app::pause();
 	if (current == calibration) {
 		lv_screen_load(desktop);
 		screen_calibration::stop();
@@ -127,6 +130,8 @@ void switch_to(App next)
 		ui::activate(true);
 	} else if (next == wifi) {
 		wifi_app::start();
+	} else if (next == hourglass) {
+		hourglass_app::start();
 	} else if (next == sandbox) {
 		sand_app::start();
 	} else if (next == calibration) {
@@ -193,6 +198,7 @@ bool start(bool power_ok)
 		{wifi, "WiFi Test", LV_SYMBOL_WIFI, 0x167c77},
 		{calibration, "Screen Test", LV_SYMBOL_PLUS, 0x68798c},
 		{sandbox, "Sand", LV_SYMBOL_SHUFFLE, 0x396ea8},
+		{hourglass, "Hourglass", LV_SYMBOL_REFRESH, 0x9a723b},
 	};
 	constexpr int icon_size = 82;
 	constexpr int icon_radius = 23;
@@ -236,6 +242,7 @@ bool start(bool power_ok)
 void poll()
 {
 	sand_app::poll();
+	hourglass_app::poll();
 	const auto cleanup_time = esp_timer_get_time();
 	if (codex_deadline && cleanup_time >= codex_deadline && current != codex) {
 		codex_app::request_stop();
