@@ -6,6 +6,8 @@
 #include "power.hpp"
 #include "ui.hpp"
 #include "scanner.hpp"
+#include "motion.hpp"
+#include "sand_app.hpp"
 #include "driver/gpio.h"
 #include "lvgl.h"
 #include <array>
@@ -51,9 +53,23 @@ namespace wifi_scanner {
 		return true;
 	}
 }
+namespace sand_motion {
+	bool active = false, available = true;
+	int starts = 0, reads = 0, stops = 0;
+	Sample sample{0, 0, 1};
+	Gravity stored_level{};
+	bool has_level = false, storage_ok = true;
+	bool load_level(Gravity &level) { level = stored_level; return has_level; }
+	bool save_level(const Gravity &level) { if (!storage_ok) return false; stored_level = level; has_level = true; return true; }
+	bool start() { ++starts; active = available; return active; }
+	bool read(Sample &out) { ++reads; out = sample; return active && available; }
+	void stop() { if (active) ++stops; active = false; }
+}
 namespace power {
 	Battery battery() { return {75, true, false}; }
 }
+static lv_point_t pointer_position;
+static bool pointer_down = false;
 alignas(64) static std::array<uint8_t, 480 * 480 * 4> pixels{};
 alignas(64) static std::array<uint8_t, 480 * 480 * 4> draw_buffer{};
 static void advance(unsigned ms)
@@ -127,20 +143,20 @@ int main()
 	});
 	assert(launcher::start(true));
 	auto *desktop = lv_screen_active();
-	std::array<lv_obj_t *, 6> icons{};
+	std::array<lv_obj_t *, 7> icons{};
 	unsigned count = 0;
 	for (uint32_t i = 0; i < lv_obj_get_child_count(safe_area::content(desktop)); ++i) {
 		auto *child = lv_obj_get_child(safe_area::content(desktop), i);
 		if (lv_obj_check_type(child, &lv_button_class))
 			icons.at(count++) = child;
 	}
-	assert(count == 6);
+	assert(count == 7);
 	assert(!launcher::codex_active() && !audio::active && audio::starts == 0);
 	lv_refr_now(display);
 	save("/tmp/amoled-desktop.ppm");
 	const auto desktop_pixels = pixels;
 	for (int cycle = 0; cycle < 5; ++cycle) {
-		for (int app = 0; app < 6; ++app) {
+		for (int app = 0; app < 7; ++app) {
 			lv_obj_send_event(icons[app], LV_EVENT_CLICKED, nullptr);
 			launcher::poll();
 			launcher::poll(); // Complete the cooperative Codex-to-scanner handoff.
@@ -173,7 +189,7 @@ int main()
 		}
 	}
 	assert(audio::starts == 1);
-	std::puts("Desktop: 30 app launches, GPIO18 debounce/Home, pause/resume, hidden Codex results passed");
+	std::puts("Desktop: 35 app launches, GPIO18 debounce/Home, pause/resume, hidden Codex results passed");
 	lv_obj_send_event(icons[5], LV_EVENT_CLICKED, nullptr);
 	launcher::poll();
 	assert(find_label(lv_screen_active(), "438 x 438 px"));
@@ -249,6 +265,120 @@ int main()
 	assert(codex_app::stops == codex_stops + 1);
 	assert(!launcher::wait_codex());
 	std::puts("Background expiry: 59s retention, foreground protection, 60s cleanup, repeated cold restarts passed");
+	// Real sandbox UI with a simulated IMU: tilt, controls, exit, retention and failures.
+	lv_obj_send_event(icons[6], LV_EVENT_CLICKED, nullptr);
+	launcher::poll();
+	auto *sand_screen = lv_screen_active();
+	sand_motion::sample = {-0.4f, 0.8f, 0.3f};
+	for (int i = 0; i < 90; ++i) {
+		advance(40);
+		launcher::poll();
+	}
+	advance(61000);
+	launcher::poll();
+	assert(lv_screen_active() == sand_screen && sand_motion::active);
+	assert(find_label(sand_screen, "TILT"));
+	// Feed actual pointer events through LVGL, including a fast drag between reads.
+	auto *pointer = lv_indev_create();
+	lv_indev_set_type(pointer, LV_INDEV_TYPE_POINTER);
+	lv_indev_set_display(pointer, display);
+	lv_indev_set_read_cb(pointer, [](lv_indev_t *, lv_indev_data_t *data) {
+		data->point = pointer_position;
+		data->state = pointer_down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+	});
+	auto point = [&](int x, int y, bool down) {
+		pointer_position = {x, y};
+		pointer_down = down;
+		lv_indev_read(pointer);
+		lv_refr_now(display);
+	};
+	auto rgb = [&](int x, int y) {
+		return pixels[(y * 480 + x) * 4] | (pixels[(y * 480 + x) * 4 + 1] << 8)
+			| (pixels[(y * 480 + x) * 4 + 2] << 16);
+	};
+	lv_refr_now(display);
+	const auto empty = rgb(100, 100);
+	click("Draw");
+	point(100, 100, true);
+	point(320, 100, true);
+	point(320, 100, false);
+	assert(rgb(100, 100) != empty && rgb(210, 100) != empty);
+	click("Erase");
+	point(100, 100, true);
+	point(100, 100, false);
+	assert(rgb(100, 100) == empty && rgb(210, 100) != empty);
+	click("Stir");
+	point(280, 350, true);
+	point(280, 350, false);
+	lv_indev_delete(pointer);
+	save("/tmp/amoled-sand.ppm");
+	click("TILT");
+	assert(find_label(sand_screen, "DOWN"));
+	click("Reset");
+	home();
+	const int sand_reads = sand_motion::reads;
+	advance(59000);
+	launcher::poll();
+	assert(sand_motion::reads == sand_reads && !sand_motion::active);
+	lv_obj_send_event(icons[6], LV_EVENT_CLICKED, nullptr);
+	launcher::poll();
+	assert(lv_screen_active() == sand_screen);
+	assert(find_label(sand_screen, "DOWN"));
+	home();
+	advance(60001);
+	launcher::poll();
+	sand_motion::available = false;
+	lv_obj_send_event(icons[6], LV_EVENT_CLICKED, nullptr);
+	launcher::poll();
+	assert(find_label(lv_screen_active(), "IMU OFF"));
+	click("IMU OFF");
+	assert(find_label(lv_screen_active(), "DOWN"));
+	home();
+	sand_motion::available = true;
+	lv_obj_send_event(icons[6], LV_EVENT_CLICKED, nullptr);
+	launcher::poll();
+	click("DOWN"); click("LEFT"); click("UP"); click("RIGHT");
+	advance(40); launcher::poll();
+	assert(find_label(lv_screen_active(), "TILT"));
+	sand_motion::available = false;
+	advance(600); launcher::poll();
+	assert(find_label(lv_screen_active(), "IMU OFF"));
+	sand_motion::available = true;
+	advance(40); launcher::poll();
+	assert(find_label(lv_screen_active(), "TILT"));
+	// Explicit level calibration: reject tilt, capture a stable neutral plane and save it.
+	click("Level");
+	assert(find_label(lv_screen_active(), "KEEP FLAT"));
+	sand_motion::sample = {0.6f, 0, 0.8f};
+	for (int i = 0; i < 30; ++i) { advance(40); launcher::poll(); }
+	assert(find_label(lv_screen_active(), "KEEP FLAT") && !sand_motion::has_level);
+	sand_motion::sample = {-0.18f, 0.03f, 0.983f};
+	for (int i = 0; i < 25; ++i) { advance(40); launcher::poll(); }
+	assert(find_label(lv_screen_active(), "LEVEL SET") && sand_motion::has_level);
+	advance(2100); launcher::poll();
+	assert(find_label(lv_screen_active(), "TILT"));
+	lv_refr_now(display);
+	const auto neutral_pixels = pixels;
+	for (int i = 0; i < 60; ++i) { advance(40); launcher::poll(); }
+	lv_refr_now(display);
+	assert(pixels == neutral_pixels);
+	click("Level");
+	click("Cancel");
+	assert(find_label(lv_screen_active(), "TILT"));
+	click("Level");
+	sand_motion::available = false;
+	advance(10001); launcher::poll();
+	assert(find_label(lv_screen_active(), "TRY LEVEL"));
+	sand_motion::available = true;
+	advance(2100); launcher::poll();
+	sand_motion::storage_ok = false;
+	click("Level");
+	for (int i = 0; i < 25; ++i) { advance(40); launcher::poll(); }
+	assert(find_label(lv_screen_active(), "LEVEL RAM"));
+	sand_motion::storage_ok = true;
+	home();
+	std::puts("Sand UI: level capture/save/failure/cancel/timeout, stationary rendering, tilt, tools, reset, manual gravity, pause, 60s reclaim, missing IMU and recovery passed");
+
 	// A pending Codex request must finish before the scanner acquires WiFi.
 	lv_obj_send_event(icons[0], LV_EVENT_CLICKED, nullptr);
 	launcher::poll();

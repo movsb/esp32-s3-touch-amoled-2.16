@@ -1,6 +1,8 @@
 #pragma once
 #define LV_COLOR_DEPTH 32
 #define LV_USE_OS 0
+// Match the firmware allocator; all desktop applications may coexist in memory.
+#define LV_USE_STDLIB_MALLOC LV_STDLIB_CLIB
 #define LV_FONT_MONTSERRAT_12 1
 #define LV_FONT_MONTSERRAT_20 1
 #define LV_FONT_MONTSERRAT_40 1

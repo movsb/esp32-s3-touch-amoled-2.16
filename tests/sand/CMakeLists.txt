@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.16)
+project(sand_tests CXX)
+set(CMAKE_CXX_STANDARD 20)
+add_executable(sand simulation.cpp)
+target_include_directories(sand PRIVATE ../../main/apps/sand)
+target_compile_options(sand PRIVATE -Wall -Wextra -Werror -UNDEBUG)
+enable_testing()
+add_test(NAME simulation COMMAND sand)
