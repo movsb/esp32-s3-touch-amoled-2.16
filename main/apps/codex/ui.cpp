@@ -1,4 +1,5 @@
 #include "ui.hpp"
+#include "safe_area.hpp"
 #include "power.hpp"
 #include "widgets.hpp"
 #include <cstdio>
@@ -13,10 +14,10 @@ constexpr unsigned muted = 0xaabbd0;
 
 class QuotaDial {
 	Gauge gauge;
-	Label period{"", lv_font_montserrat_18, 163};
-	Label value{"--", lv_font_montserrat_40, 192};
-	Label remaining{"", lv_font_montserrat_20, 250};
-	Label reset{"", lv_font_montserrat_18, 337, muted};
+	Label period{"", lv_font_montserrat_18, 111};
+	Label value{"--", lv_font_montserrat_40, 147};
+	Label remaining{"", lv_font_montserrat_20, 205};
+	Label reset{"", lv_font_montserrat_18, 311, muted};
 	unsigned accent;
 	const char *fallback;
 
@@ -24,12 +25,12 @@ public:
 	QuotaDial(int x, unsigned rgb, const char *name)
 		: gauge(x), accent(rgb), fallback(name)
 	{
-		period.align(LV_ALIGN_TOP_MID, x, 163);
-		value.align(LV_ALIGN_TOP_MID, x, 192);
-		remaining.align(LV_ALIGN_TOP_MID, x, 250);
-		Label("RESET", lv_font_montserrat_14, 309, muted)
-			.align(LV_ALIGN_TOP_MID, x, 309);
-		reset.align(LV_ALIGN_TOP_MID, x, 337);
+		period.align(LV_ALIGN_TOP_MID, x, 111);
+		value.align(LV_ALIGN_TOP_MID, x, 147);
+		remaining.align(LV_ALIGN_TOP_MID, x, 205);
+		Label("RESET", lv_font_montserrat_14, 283, muted)
+			.align(LV_ALIGN_TOP_MID, x, 283);
+		reset.align(LV_ALIGN_TOP_MID, x, 311);
 	}
 
 	void show(const Window &w)
@@ -61,19 +62,19 @@ public:
 };
 
 struct Dashboard {
-	QuotaDial primary{-109, mint, "PRIMARY"};
-	QuotaDial secondary{109, blue, "SECONDARY"};
-	Label clock{"", lv_font_montserrat_40, 53};
-	Label battery{"", lv_font_montserrat_20, 380};
+	QuotaDial primary{-Gauge::offset(), mint, "PRIMARY"};
+	QuotaDial secondary{Gauge::offset(), blue, "SECONDARY"};
+	Label clock{"", lv_font_montserrat_40, 0};
+	Label battery{"", lv_font_montserrat_20, 376};
 	std::optional<power::Battery> last_battery;
-	Label synced{"", lv_font_montserrat_16, 414, muted};
+	Label synced{"", lv_font_montserrat_16, 0, muted};
 	Quota windows{};
 	time_t last_minute = -1;
 	lv_timer_t *timer;
 
 	Dashboard()
 	{
-		Label("CODEX  /  USED", lv_font_montserrat_18, 26, muted);
+		synced.align(LV_ALIGN_BOTTOM_MID, 0, 0);
 		timer = lv_timer_create([](lv_timer_t *t) {
 			static_cast<Dashboard *>(lv_timer_get_user_data(t))->tick();
 		}, 1000, this);
@@ -132,13 +133,14 @@ struct Dashboard {
 
 std::optional<Dashboard> dashboard;
 lv_obj_t *quota_screen = nullptr;
+lv_obj_t *quota_content = nullptr;
 bool foreground = false;
 
 void clear()
 {
 	dashboard.reset();
-	lv_obj_clean(screen());
-	lv_obj_set_style_bg_color(screen(), lv_color_black(), 0);
+	lv_obj_clean(content());
+	lv_obj_set_style_bg_color(content(), lv_color_black(), 0);
 }
 } // namespace
 
@@ -148,8 +150,15 @@ lv_obj_t *screen()
 		quota_screen = lv_obj_create(nullptr);
 		lv_obj_set_style_bg_color(quota_screen, lv_color_black(), 0);
 		lv_obj_set_scrollable(quota_screen, false);
+		quota_content = safe_area::create(quota_screen);
 	}
 	return quota_screen;
+}
+
+lv_obj_t *content()
+{
+	screen();
+	return quota_content;
 }
 
 void activate(bool active)
@@ -172,7 +181,7 @@ void destroy()
 	dashboard.reset();
 	if (quota_screen)
 		lv_obj_delete(quota_screen);
-	quota_screen = nullptr;
+	quota_screen = quota_content = nullptr;
 	foreground = false;
 }
 
@@ -204,7 +213,7 @@ void wifi_setup(const char *ssid, const char *password)
 	DisplayLock lock;
 	clear();
 	Label(ssid, lv_font_montserrat_24, 33, 0x57e5bb);
-	lv_obj_t *qr = lv_qrcode_create(screen());
+	lv_obj_t *qr = lv_qrcode_create(content());
 	// 45 bytes at ECC M fit version 4. Leave four white modules per side.
 	lv_qrcode_set_size(qr, 198);
 	lv_qrcode_set_quiet_zone(qr, false);

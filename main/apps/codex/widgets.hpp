@@ -1,9 +1,10 @@
 #pragma once
 #include "lvgl.h"
 #include "bsp/esp-bsp.h"
+#include "safe_area.hpp"
 
 namespace ui {
-lv_obj_t *screen();
+lv_obj_t *content();
 class DisplayLock {
 public:
 	DisplayLock() { esp_lv_adapter_lock(-1); }
@@ -14,7 +15,7 @@ public:
 
 // The active LVGL screen owns the widgets. Handles expire when the screen is cleared.
 class Label {
-	lv_obj_t *obj = lv_label_create(screen());
+	lv_obj_t *obj = lv_label_create(content());
 
 public:
 	Label(const char *text, const lv_font_t &font, int y, unsigned rgb = 0xffffff)
@@ -52,13 +53,23 @@ public:
 };
 
 class Gauge {
-	lv_obj_t *arc = lv_arc_create(screen());
+	lv_obj_t *arc = lv_arc_create(content());
 
 public:
+	static int size()
+	{
+		return safe_area::bounds(lv_obj_get_display(content())).size / 2 - 5;
+	}
+
+	static int offset()
+	{
+		return (safe_area::bounds(lv_obj_get_display(content())).size - size()) / 2;
+	}
+
 	explicit Gauge(int x)
 	{
-		lv_obj_set_size(arc, 206, 206);
-		lv_obj_align(arc, LV_ALIGN_TOP_MID, x, 122);
+		lv_obj_set_size(arc, size(), size());
+		lv_obj_align(arc, LV_ALIGN_TOP_MID, x, 70);
 		lv_obj_set_clickable(arc, false);
 		lv_obj_remove_style(arc, nullptr, LV_PART_KNOB);
 		lv_arc_set_rotation(arc, 122);

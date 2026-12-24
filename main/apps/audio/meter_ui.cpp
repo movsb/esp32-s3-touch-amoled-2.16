@@ -1,4 +1,5 @@
 #include "meter_ui.hpp"
+#include "safe_area.hpp"
 #include "audio.hpp"
 #include "spectrum_ui.hpp"
 #include "palette.hpp"
@@ -242,7 +243,7 @@ void tick(lv_timer_t *)
 	const bool unavailable = !state.mic_ok || (!state.online && now - state.last_online > 1000000);
 	set_text(state.badge, unavailable ? "MIC ERROR" : now < state.clip_until ? "INPUT CLIP" : state.spectrum_view ? (state.spectrum_ready ? "SPECTRUM / LIVE" : "SPECTRUM / START") : state.frozen ? (state.band == meter::Band::drums ? "DRUM / HOLD" : state.band == meter::Band::bass ? "BASS / HOLD" : "FULL / HOLD") : state.band == meter::Band::drums ? "DRUM / LIVE" : state.band == meter::Band::bass ? "BASS +6 / LIVE" : "FULL / LIVE");
 	lv_obj_set_style_text_color(state.badge, lv_color_hex(unavailable || now < state.clip_until ? red : accent()), 0);
-	set_text(state.status, unavailable ? "Check microphone / restart" : !state.power_ok ? "PWR control unavailable" : state.spectrum_view ? "REAL TIME / FULL RANGE" : state.frozen ? "Tap dial to resume" : "Tap dial: hold / top: band");
+	set_text(state.status, unavailable ? "Check microphone / restart" : !state.power_ok ? "PWR control unavailable" : "");
 }
 } // namespace
 
@@ -255,11 +256,14 @@ void start(bool microphone_ok, bool power_ok)
 	state.mic_ok = microphone_ok;
 	state.power_ok = power_ok;
 	state.previous_tick = state.last_online = esp_timer_get_time();
-	auto *screen = lv_screen_active();
+	auto *display_screen = lv_screen_active();
+	lv_obj_set_style_bg_color(display_screen, lv_color_black(), 0);
+	auto *screen = safe_area::create(display_screen);
 	lv_obj_set_style_bg_color(screen, lv_color_hex(0x080c10), 0);
+	lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, 0);
 	lv_obj_set_scrollable(screen, false);
-	label(screen, "A U R O R A", 0, 33, &lv_font_montserrat_20, white);
-	state.badge = label(screen, "SPECTRUM / START", 0, 64, &lv_font_montserrat_12, accent());
+	lv_obj_set_style_pad_all(screen, 0, 0);
+	state.badge = label(screen, "SPECTRUM / START", 0, 0, &lv_font_montserrat_12, accent());
 	lv_obj_set_clickable(state.badge, true);
 	lv_obj_set_ext_click_area(state.badge, 10);
 	lv_obj_add_event_cb(state.badge, click, LV_EVENT_CLICKED, reinterpret_cast<void *>(5));
@@ -267,7 +271,7 @@ void start(bool microphone_ok, bool power_ok)
 	state.dial = lv_obj_create(screen);
 	lv_obj_remove_style_all(state.dial);
 	lv_obj_set_size(state.dial, 420, 225);
-	lv_obj_set_pos(state.dial, 30, 80);
+	lv_obj_align(state.dial, LV_ALIGN_TOP_MID, 0, 48);
 	lv_obj_set_clickable(state.dial, true);
 	lv_obj_set_scrollable(state.dial, false);
 	lv_obj_add_event_cb(state.dial, draw, LV_EVENT_DRAW_MAIN, nullptr);
@@ -295,15 +299,17 @@ void start(bool microphone_ok, bool power_ok)
 		lv_obj_align(tick_label, LV_ALIGN_CENTER, std::lround(std::cos(angle) * 142), std::lround(205 + std::sin(angle) * 142 - 112));
 	}
 	state.band_label = label(state.dial, "D R U M", 0, 152, &lv_font_montserrat_12, muted);
-	state.value = label(screen, "-48.0", 0, 305, &lv_font_montserrat_40, accent());
-	state.unit = label(screen, "HIT LEVEL / dB", 0, 350, &lv_font_montserrat_12, muted);
-	state.peak = label(screen, "PEAK  -48.0 dB", 0, 371, &lv_font_montserrat_14, white);
+	state.value = label(screen, "-48.0", 0, 278, &lv_font_montserrat_40, accent());
+	state.unit = label(screen, "HIT LEVEL / dB", 0, 330, &lv_font_montserrat_12, muted);
+	state.peak = label(screen, "PEAK  -48.0 dB", 0, 354, &lv_font_montserrat_14, white);
 	for (uintptr_t i = 0; i < 4; ++i) {
 		auto *button = lv_button_create(screen);
 		state.buttons[i] = button;
 		lv_obj_remove_style_all(button);
-		lv_obj_set_size(button, 68, 34);
-		lv_obj_set_pos(button, 95 + i * 74, 395);
+		const int side = safe_area::bounds(lv_obj_get_display(screen)).size;
+		const int width = (side - 3 * 12) / 4;
+		lv_obj_set_size(button, width, 34);
+		lv_obj_set_pos(button, i * (side - width) / 3, side - 34);
 		lv_obj_set_style_radius(button, 12, 0);
 		lv_obj_set_style_bg_color(button, lv_color_hex(0x151c23), 0);
 		lv_obj_set_style_bg_opa(button, LV_OPA_COVER, 0);
@@ -315,7 +321,7 @@ void start(bool microphone_ok, bool power_ok)
 		state.captions[i] = label(button, "", 0, 0, &lv_font_montserrat_12, accent());
 		lv_obj_center(state.captions[i]);
 	}
-	state.status = label(screen, "REAL TIME / FULL RANGE", 0, 443, &lv_font_montserrat_12, muted);
+	state.status = label(screen, "", 0, safe_area::bounds(lv_obj_get_display(screen)).size - 60, &lv_font_montserrat_12, muted);
 	spectrum_ui::create(screen);
 	captions();
 	audio::set_spectrum_enabled(state.spectrum_view);

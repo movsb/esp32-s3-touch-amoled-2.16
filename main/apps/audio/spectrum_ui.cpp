@@ -1,11 +1,12 @@
 #include "spectrum_ui.hpp"
+#include "safe_area.hpp"
 #include "palette.hpp"
 #include <algorithm>
 #include <cmath>
 
 namespace spectrum_ui {
 namespace {
-constexpr int chart_height = 192;
+constexpr int chart_height = 252;
 constexpr unsigned muted = 0x858b92;
 lv_obj_t *root;
 lv_obj_t *bars[spectrum::band_count]{};
@@ -54,31 +55,34 @@ void create(lv_obj_t *parent)
 {
 	root = lv_obj_create(parent);
 	lv_obj_remove_style_all(root);
-	lv_obj_set_pos(root, 40, 100);
-	lv_obj_set_size(root, 400, 290);
+	lv_obj_set_pos(root, 0, 40);
+	const int width = safe_area::bounds(lv_obj_get_display(parent)).size;
+	lv_obj_set_size(root, width, 340);
 	lv_obj_set_clickable(root, false);
 	lv_obj_set_scrollable(root, false);
-	categories[0] = label("LOW", 58, 4, 72);
-	categories[1] = label("MID", 176, 4, 72);
-	categories[2] = label("HIGH", 294, 4, 72);
+	categories[0] = label("LOW", 63, 0, 72);
+	categories[1] = label("MID", 201, 0, 72);
+	categories[2] = label("HIGH", 339, 0, 72);
 	const char *levels[] = {"0", "-12", "-24", "-36", "-48"};
 	for (int i = 0; i < 5; ++i) {
 		const int y = 32 + i * chart_height / 4;
-		rectangle(root, 32, y, 336, 1, 0x202932);
-		label(levels[i], -3, y - 6, 33);
+		rectangle(root, 32, y, width - 32, 1, 0x202932);
+		label(levels[i], 0, y - 6, 30);
 	}
 	for (size_t i = 0; i < spectrum::band_count; ++i) {
-		auto *track = rectangle(root, 40 + i * 20, 32, 15, chart_height, 0x131c24);
+		const int plot_width = width - 40;
+		const int band_width = plot_width / spectrum::band_count - 5;
+		auto *track = rectangle(root, 40 + i * plot_width / spectrum::band_count, 32, band_width, chart_height, 0x131c24);
 		tracks[i] = track;
 		lv_obj_set_style_radius(track, 3, 0);
-		bars[i] = rectangle(track, 0, chart_height - 1, 15, 1, 0x67e8c2);
+		bars[i] = rectangle(track, 0, chart_height - 1, band_width, 1, 0x67e8c2);
 		lv_obj_set_style_radius(bars[i], 3, 0);
 		lv_obj_set_hidden(bars[i], true);
 	}
 	const char *frequencies[] = {"32", "125", "500", "2k", "8k"};
 	for (int i = 0; i < 5; ++i)
-		label(frequencies[i], 20 + i * 80, 236);
-	legend = label("GOLD   /   16 BANDS", 70, 268, 260);
+		label(frequencies[i], 20 + i * (width - 60) / 4, 294);
+	legend = label("GOLD   /   16 BANDS", (width - 260) / 2, 320, 260);
 	show(false);
 }
 

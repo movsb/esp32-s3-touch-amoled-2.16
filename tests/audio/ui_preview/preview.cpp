@@ -1,4 +1,6 @@
 #include "meter_ui.hpp"
+#include "safe_area.hpp"
+#include "safe_area_check.hpp"
 #include "audio.hpp"
 #include "lvgl.h"
 #include <array>
@@ -44,6 +46,7 @@ static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *pixels)
 }
 static void save(const char *path)
 {
+	check_safe_area(lv_screen_active());
 	lv_refr_now(nullptr);
 	auto *file = std::fopen(path, "wb");
 	assert(file);
@@ -51,8 +54,7 @@ static void save(const char *path)
 	for (int y = 0; y < 480; ++y) {
 		for (int x = 0; x < 480; ++x) {
 			const auto *p = &buffer[(y * 480 + x) * 4];
-			const bool inside = (x - 240) * (x - 240) + (y - 240) * (y - 240) <= 240 * 240;
-			const uint8_t rgb[] = {inside ? p[2] : uint8_t(0), inside ? p[1] : uint8_t(0), inside ? p[0] : uint8_t(0)};
+			const uint8_t rgb[] = {p[2], p[1], p[0]};
 			std::fwrite(rgb, 1, 3, file);
 		}
 	}
@@ -75,7 +77,7 @@ int main()
 	assert(audio::frequency_enabled);
 	save("/tmp/aurora-spectrum.ppm");
 	// The spectrum is always live; clicking its graph cannot freeze it.
-	auto *initial_screen = lv_screen_active();
+	auto *initial_screen = safe_area::content(lv_screen_active());
 	lv_obj_t *view_button = nullptr;
 	for (uint32_t i = 0; i < lv_obj_get_child_count(initial_screen); ++i) {
 		auto *child = lv_obj_get_child(initial_screen, i);
@@ -94,7 +96,7 @@ int main()
 	}
 	save("/tmp/aurora-dial.ppm");
 	// Exercise the actual LVGL event callbacks for all controls.
-	auto *screen = lv_screen_active();
+	auto *screen = safe_area::content(lv_screen_active());
 	for (uint32_t i = 0; i < lv_obj_get_child_count(screen); ++i) {
 		auto *child = lv_obj_get_child(screen, i);
 		if (lv_obj_check_type(child, &lv_button_class))

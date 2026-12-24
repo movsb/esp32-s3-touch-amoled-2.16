@@ -1,4 +1,6 @@
 #include "launcher.hpp"
+#include "safe_area.hpp"
+#include "safe_area_check.hpp"
 #include "audio.hpp"
 #include "codex_app.hpp"
 #include "power.hpp"
@@ -94,6 +96,22 @@ static void scan(int rssi, bool ok = true)
 	wifi_scanner::pending = true;
 	launcher::poll();
 }
+static void save(const char *path)
+{
+	check_safe_area(lv_screen_active());
+	lv_refr_now(nullptr);
+	auto *file = std::fopen(path, "wb");
+	assert(file);
+	std::fprintf(file, "P6\n480 480\n255\n");
+	for (int y = 0; y < 480; ++y) {
+		for (int x = 0; x < 480; ++x) {
+			const auto *p = &pixels[(y * 480 + x) * 4];
+			const uint8_t rgb[] = {p[2], p[1], p[0]};
+			std::fwrite(rgb, 1, 3, file);
+		}
+	}
+	std::fclose(file);
+}
 int main()
 {
 	lv_init();
@@ -110,26 +128,15 @@ int main()
 	auto *desktop = lv_screen_active();
 	std::array<lv_obj_t *, 5> icons{};
 	unsigned count = 0;
-	for (uint32_t i = 0; i < lv_obj_get_child_count(desktop); ++i) {
-		auto *child = lv_obj_get_child(desktop, i);
+	for (uint32_t i = 0; i < lv_obj_get_child_count(safe_area::content(desktop)); ++i) {
+		auto *child = lv_obj_get_child(safe_area::content(desktop), i);
 		if (lv_obj_check_type(child, &lv_button_class))
 			icons.at(count++) = child;
 	}
 	assert(count == 5);
 	assert(!launcher::codex_active() && !audio::active && audio::starts == 0);
 	lv_refr_now(display);
-	auto *file = std::fopen("/tmp/amoled-desktop.ppm", "wb");
-	assert(file);
-	std::fprintf(file, "P6\n480 480\n255\n");
-	for (int y = 0; y < 480; ++y) {
-		for (int x = 0; x < 480; ++x) {
-			const auto *p = &pixels[(y * 480 + x) * 4];
-			const bool inside = (x - 240) * (x - 240) + (y - 240) * (y - 240) <= 240 * 240;
-			const uint8_t rgb[] = {inside ? p[2] : uint8_t(0), inside ? p[1] : uint8_t(0), inside ? p[0] : uint8_t(0)};
-			std::fwrite(rgb, 1, 3, file);
-		}
-	}
-	std::fclose(file);
+	save("/tmp/amoled-desktop.ppm");
 	const auto desktop_pixels = pixels;
 	for (int cycle = 0; cycle < 5; ++cycle) {
 		for (int app = 0; app < 5; ++app) {
@@ -230,11 +237,21 @@ int main()
 	wifi_scanner::result.nearby[0].rssi = -50;
 	scan(-50);
 	lv_obj_t *selector = nullptr;
-	for (uint32_t i = 0; i < lv_obj_get_child_count(lv_screen_active()); ++i) {
-		auto *child = lv_obj_get_child(lv_screen_active(), i);
+	for (uint32_t i = 0; i < lv_obj_get_child_count(safe_area::content(lv_screen_active())); ++i) {
+		auto *child = lv_obj_get_child(safe_area::content(lv_screen_active()), i);
 		if (lv_obj_check_type(child, &lv_dropdown_class)) selector = child;
 	}
 	assert(selector);
+	lv_dropdown_open(selector);
+	lv_obj_update_layout(lv_screen_active());
+	lv_area_t popup;
+	lv_obj_get_coords(lv_dropdown_get_list(selector), &popup);
+	const auto safe = safe_area::bounds(display);
+	assert(popup.x1 >= safe.x && popup.x2 < safe.x + safe.size);
+	assert(popup.y1 >= safe.y && popup.y2 < safe.y + safe.size);
+	assert(lv_area_get_height(&popup) > 40);
+	save("/tmp/amoled-wifi-select.ppm");
+	lv_dropdown_close(selector);
 	lv_dropdown_set_selected(selector, 1);
 	lv_obj_send_event(selector, LV_EVENT_VALUE_CHANGED, nullptr);
 	scan(-50);
@@ -258,17 +275,7 @@ int main()
 		scan(-45 - (i % 20) * 2);
 	click("Mark");
 	lv_refr_now(display);
-	auto *preview = std::fopen("/tmp/amoled-wifi.ppm", "wb");
-	assert(preview);
-	std::fprintf(preview, "P6\n480 480\n255\n");
-	for (int y = 0; y < 480; ++y) {
-		for (int x = 0; x < 480; ++x) {
-			const auto *p = &pixels[(y * 480 + x) * 4];
-			const uint8_t rgb[] = {p[2], p[1], p[0]};
-			std::fwrite(rgb, 1, 3, preview);
-		}
-	}
-	std::fclose(preview);
+	save("/tmp/amoled-wifi.ppm");
 	lv_obj_send_event(icons[0], LV_EVENT_CLICKED, nullptr);
 	launcher::poll();
 	assert(launcher::codex_active() && !wifi_scanner::active);
@@ -280,5 +287,25 @@ int main()
 	home();
 	assert(!wifi_scanner::active);
 	std::puts("WiFi: delayed driver handoff, select/measure/mark/reset, scan errors, lost target, and exit cleanup passed");
+
+	// Render all Codex states with explicit mock data; no network or real credentials.
+	ui::activate(true);
+	Quota preview{};
+	preview[0].pct = 37;
+	preview[0].minutes = 300;
+	preview[0].resets_at = time(nullptr) + 2 * 3600 + 17 * 60;
+	std::strcpy(preview[0].reset, "12/25 18:30");
+	preview[1].pct = 62;
+	preview[1].minutes = 10080;
+	preview[1].resets_at = time(nullptr) + 3 * 86400 + 5 * 3600;
+	std::strcpy(preview[1].reset, "12/28 21:13");
+	ui::update(preview);
+	save("/tmp/amoled-codex.ppm");
+	ui::message("Wi-Fi offline", "Reconnecting...");
+	save("/tmp/amoled-codex-message.ppm");
+	ui::wifi_setup("Codex-Meter", "0123456789abcdef");
+	save("/tmp/amoled-codex-setup.ppm");
+	ui::activate(false);
+	lv_screen_load(desktop);
 
 }

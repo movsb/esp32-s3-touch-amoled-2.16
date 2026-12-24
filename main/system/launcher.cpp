@@ -1,4 +1,5 @@
 #include "launcher.hpp"
+#include "safe_area.hpp"
 #include "lvgl.h"
 #include "audio.hpp"
 #include "codex_app.hpp"
@@ -12,6 +13,7 @@
 #include "freertos/event_groups.h"
 #include "freertos/task.h"
 #include <atomic>
+#include <algorithm>
 #ifdef ESP_PLATFORM
 #include "esp_log.h"
 #include "esp_heap_caps.h"
@@ -30,6 +32,7 @@ int64_t codex_deadline = 0;
 int64_t audio_deadline = 0;
 bool codex_reaping = false;
 lv_obj_t *desktop;
+lv_obj_t *desktop_content;
 lv_obj_t *home_hint;
 bool wifi_pending_notice = false;
 lv_obj_t *audio_screen;
@@ -159,32 +162,58 @@ bool start(bool power_ok)
 	lv_obj_set_style_bg_color(desktop, lv_color_black(), 0);
 	lv_obj_set_style_bg_opa(desktop, LV_OPA_COVER, 0);
 	lv_obj_set_scrollable(desktop, false);
-	home_hint = label(desktop, "", 10, &lv_font_montserrat_16, 0xb6c9df);
+	lv_obj_set_style_pad_all(desktop, 0, 0);
+	desktop_content = safe_area::create(desktop);
+	home_hint = label(desktop_content, "", 420, &lv_font_montserrat_16, 0xb6c9df);
+	lv_obj_align(home_hint, LV_ALIGN_BOTTOM_MID, 0, 0);
 	lv_obj_set_hidden(home_hint, true);
-	label(desktop, "A U R O R A", 39, &lv_font_montserrat_26, 0xffffff);
-	label(desktop, "Choose an app", 79, &lv_font_montserrat_16, 0xb6c9df);
-	const char *names[] = {"Codex", "Spectrum", "VU Dial", "VU Bars", "WiFi Test"};
-	const char *symbols[] = {LV_SYMBOL_CHARGE, LV_SYMBOL_AUDIO, LV_SYMBOL_VOLUME_MAX, LV_SYMBOL_BARS, LV_SYMBOL_WIFI};
-	const unsigned colors[] = {0x28ac83, 0x6661db, 0xd29543, 0x278db3, 0x167c77};
-	for (int i = 0; i < 5; ++i) {
-		auto *icon = lv_button_create(desktop);
-		lv_obj_set_size(icon, 90, 84);
-		const int x = 127 + (i % 2) * 136;
-		const int y = 112 + (i / 2) * 110;
+	struct Entry {
+		App app;
+		const char *name;
+		const char *symbol;
+		unsigned color;
+	};
+	constexpr Entry apps[] = {
+		{codex, "Codex", LV_SYMBOL_CHARGE, 0x28ac83},
+		{fft, "Spectrum", LV_SYMBOL_AUDIO, 0x6661db},
+		{dial, "VU Dial", LV_SYMBOL_VOLUME_MAX, 0xd29543},
+		{bars, "VU Bars", LV_SYMBOL_BARS, 0x278db3},
+		{wifi, "WiFi Test", LV_SYMBOL_WIFI, 0x167c77},
+	};
+	constexpr int icon_size = 82;
+	constexpr int icon_radius = 23;
+	constexpr int caption_width = 104;
+	constexpr int minimum_gap = caption_width - icon_size;
+	constexpr int row_pitch = 140;
+	const int width = safe_area::bounds(lv_obj_get_display(desktop)).size;
+	const int columns = std::max(1, (width + minimum_gap) / (icon_size + minimum_gap));
+	int slot = 0;
+	for (const auto &app : apps) {
+		const int column = slot % columns;
+		const int row = slot / columns;
+		const int x = columns == 1 ? 0 : column * (width - icon_size) / (columns - 1);
+		const int y = row * row_pitch;
+		auto *icon = lv_button_create(desktop_content);
+		lv_obj_set_size(icon, icon_size, icon_size);
 		lv_obj_set_pos(icon, x, y);
-		lv_obj_set_style_radius(icon, 23, 0);
-		lv_obj_set_style_bg_color(icon, lv_color_hex(colors[i]), 0);
+		lv_obj_set_style_radius(icon, icon_radius, 0);
+		lv_obj_set_style_pad_all(icon, 0, 0);
+		lv_obj_set_style_bg_color(icon, lv_color_hex(app.color), 0);
 		lv_obj_set_style_shadow_width(icon, 0, 0);
-		auto *symbol = label(icon, symbols[i], 0, &lv_font_montserrat_26, 0xffffff);
+		auto *symbol = label(icon, app.symbol, 0, &lv_font_montserrat_26, 0xffffff);
 		lv_obj_center(symbol);
 		lv_obj_set_clickable(symbol, false);
 		lv_obj_add_event_cb(icon, [](lv_event_t *event) {
 			requested.store(static_cast<int>(reinterpret_cast<intptr_t>(lv_event_get_user_data(event))));
-		}, LV_EVENT_CLICKED, reinterpret_cast<void *>(static_cast<intptr_t>(i + 1)));
-		auto *caption = label(desktop, names[i], y + 94, &lv_font_montserrat_16, 0xe5edf7);
-		lv_obj_align(caption, LV_ALIGN_TOP_MID, i % 2 ? 68 : -68, y + 94);
+		}, LV_EVENT_CLICKED, reinterpret_cast<void *>(static_cast<intptr_t>(app.app)));
+		auto *caption = label(desktop_content, app.name, y + icon_size + 8, &lv_font_montserrat_16, 0xe5edf7);
+		const int center = x + icon_size / 2;
+		const int label_width = std::min(caption_width, 2 * std::min(center, width - center));
+		lv_obj_set_width(caption, label_width);
+		lv_obj_set_style_text_align(caption, LV_TEXT_ALIGN_CENTER, 0);
+		lv_obj_align(caption, LV_ALIGN_TOP_LEFT, x - (label_width - icon_size) / 2, y + icon_size + 8);
+		++slot;
 	}
-	label(desktop, "GPIO18  /  HOME", 460, &lv_font_montserrat_14, 0xb6c9df);
 	lv_screen_load(desktop);
 	esp_lv_adapter_unlock();
 	return true;
@@ -292,7 +321,11 @@ void power_message(bool still_powered)
 	notice = label(lv_layer_top(), still_powered ? "Still powered / Check USB" : "Power off / Press PWR to start", 220, &lv_font_montserrat_20, 0xffffff);
 	lv_obj_set_style_bg_color(notice, lv_color_black(), 0);
 	lv_obj_set_style_bg_opa(notice, LV_OPA_COVER, 0);
-	lv_obj_set_style_pad_all(notice, 14, 0);
+	lv_obj_set_style_pad_all(notice, 0, 0);
+	const auto area = safe_area::bounds(lv_obj_get_display(notice));
+	lv_obj_set_width(notice, area.size);
+	lv_obj_set_style_text_align(notice, LV_TEXT_ALIGN_CENTER, 0);
+	lv_obj_align(notice, LV_ALIGN_TOP_MID, 0, area.y + area.size / 2 - 12);
 	if (still_powered) {
 		auto *timer = lv_timer_create([](lv_timer_t *) {
 			lv_obj_delete(notice);

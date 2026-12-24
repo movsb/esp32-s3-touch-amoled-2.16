@@ -1,4 +1,5 @@
 #include "wifi_app.hpp"
+#include "safe_area.hpp"
 #include "scanner.hpp"
 #include "survey.hpp"
 #include "lvgl.h"
@@ -8,7 +9,7 @@
 
 namespace wifi_app {
 namespace {
-lv_obj_t *screen, *selector, *reading, *grade, *stats, *info, *points, *graph;
+lv_obj_t *screen, *content, *selector, *reading, *grade, *stats, *info, *points, *graph;
 lv_chart_series_t *series;
 wifi_scanner::Result nearby;
 wifi_scanner::AccessPoint target;
@@ -19,9 +20,9 @@ std::string marks;
 
 lv_obj_t *label(const char *text, int y, const lv_font_t *font, unsigned color = 0xe5edf7)
 {
-	auto *obj = lv_label_create(screen);
+	auto *obj = lv_label_create(content);
 	lv_label_set_text(obj, text);
-	lv_obj_set_width(obj, 340);
+	lv_obj_set_width(obj, safe_area::bounds(lv_obj_get_display(screen)).size);
 	lv_obj_set_style_text_align(obj, LV_TEXT_ALIGN_CENTER, 0);
 	lv_obj_set_style_text_font(obj, font, 0);
 	lv_obj_set_style_text_color(obj, lv_color_hex(color), 0);
@@ -58,11 +59,14 @@ void choose(lv_event_t *)
 	lv_label_set_text(info, text);
 }
 
-void button(const char *text, int x, lv_event_cb_t callback)
+void button(const char *text, int column, lv_event_cb_t callback)
 {
-	auto *obj = lv_button_create(screen);
-	lv_obj_set_size(obj, 96, 39);
-	lv_obj_align(obj, LV_ALIGN_TOP_MID, x, 378);
+	auto *obj = lv_button_create(content);
+	const int side = safe_area::bounds(lv_obj_get_display(screen)).size;
+	const int width = (side - 2 * 12) / 3;
+	lv_obj_set_size(obj, width, 42);
+	lv_obj_set_style_shadow_width(obj, 0, 0);
+	lv_obj_align(obj, LV_ALIGN_BOTTOM_MID, column * (side - width) / 2, 0);
 	lv_obj_set_style_bg_color(obj, lv_color_hex(0x167c77), 0);
 	auto *caption = lv_label_create(obj);
 	lv_label_set_text(caption, text);
@@ -78,20 +82,22 @@ void start()
 	lv_obj_set_style_bg_color(screen, lv_color_black(), 0);
 	lv_obj_set_style_text_color(screen, lv_color_hex(0xe5edf7), 0);
 	lv_obj_set_scrollable(screen, false);
-	lv_obj_set_style_pad_all(screen, 0, 0);
-	info = label(ready ? "2.4 GHz / Scanning nearby WiFi..." : "WiFi unavailable / Reopen to retry", 48, &lv_font_montserrat_14);
-	selector = lv_dropdown_create(screen);
-	lv_obj_set_size(selector, 320, 40);
-	lv_obj_align(selector, LV_ALIGN_TOP_MID, 0, 90);
+	content = safe_area::create(screen);
+	info = label(ready ? "2.4 GHz / Scanning nearby WiFi..." : "WiFi unavailable / Reopen to retry", 0, &lv_font_montserrat_14);
+	selector = lv_dropdown_create(content);
+	lv_obj_set_size(selector, safe_area::bounds(lv_obj_get_display(screen)).size, 40);
+	lv_obj_align(selector, LV_ALIGN_TOP_MID, 0, 42);
 	lv_dropdown_set_options(selector, "Scanning...");
+	safe_area::constrain_dropdown(selector);
 	lv_obj_add_state(selector, LV_STATE_DISABLED);
 	lv_obj_add_event_cb(selector, choose, LV_EVENT_VALUE_CHANGED, nullptr);
-	reading = label("-- dBm", 150, &lv_font_montserrat_40);
-	grade = label("Choose a WiFi to begin", 200, &lv_font_montserrat_16, 0x49d6b3);
-	stats = label("No password needed", 226, &lv_font_montserrat_14);
-	graph = lv_chart_create(screen);
-	lv_obj_set_size(graph, 320, 57);
-	lv_obj_align(graph, LV_ALIGN_TOP_MID, 0, 270);
+	reading = label("-- dBm", 104, &lv_font_montserrat_40);
+	grade = label("Choose a WiFi to begin", 158, &lv_font_montserrat_16, 0x49d6b3);
+	stats = label("No password needed", 188, &lv_font_montserrat_14);
+	graph = lv_chart_create(content);
+	lv_obj_set_size(graph, safe_area::bounds(lv_obj_get_display(screen)).size, 104);
+	lv_obj_set_style_pad_all(graph, 0, 0);
+	lv_obj_align(graph, LV_ALIGN_TOP_MID, 0, 236);
 	lv_obj_set_style_bg_color(graph, lv_color_hex(0x101923), 0);
 	lv_obj_set_style_border_width(graph, 0, 0);
 	lv_obj_set_style_size(graph, 0, 0, LV_PART_INDICATOR);
@@ -101,8 +107,8 @@ void start()
 	lv_chart_set_div_line_count(graph, 3, 0);
 	series = lv_chart_add_series(graph, lv_color_hex(0x49d6b3), LV_CHART_AXIS_PRIMARY_Y);
 	lv_chart_set_all_value(graph, series, LV_CHART_POINT_NONE);
-	points = label("Signal history / Last 60 scans", 327, &lv_font_montserrat_14);
-	button("Choose", -108, [](lv_event_t *) {
+	points = label("Signal history / Last 60 scans", 352, &lv_font_montserrat_14);
+	button("Choose", -1, [](lv_event_t *) {
 		measuring = false;
 		lv_obj_set_hidden(selector, false);
 		lv_label_set_text(info, "2.4 GHz / Choose a router (BSSID)");
@@ -123,7 +129,7 @@ void start()
 		marks += text;
 		lv_label_set_text(points, marks.c_str());
 	});
-	button("Reset", 108, [](lv_event_t *) {
+	button("Reset", 1, [](lv_event_t *) {
 		if (measuring)
 			clear_measurements();
 	});
