@@ -124,20 +124,30 @@ bool wait_online()
 	return true;
 }
 
+bool initialize_platform()
+{
+	if (platform_initialized)
+		return true;
+	if (nvs_flash_init() != ESP_OK || esp_netif_init() != ESP_OK)
+		return false;
+	const auto err = esp_event_loop_create_default();
+	if (err != ESP_OK && err != ESP_ERR_INVALID_STATE)
+		return false;
+	platform_initialized = true;
+	return true;
+}
+
 bool start()
 {
-	ESP_ERROR_CHECK(nvs_flash_init());
-	if (!platform_initialized) {
-		ESP_ERROR_CHECK(esp_netif_init());
-		ESP_ERROR_CHECK(esp_event_loop_create_default());
-		platform_initialized = true;
-	}
+	if (!initialize_platform())
+		return false;
 	events = xEventGroupCreate();
 	sta_netif = esp_netif_create_default_wifi_sta();
 	ap_netif = esp_netif_create_default_wifi_ap();
 	wifi_init_config_t init = WIFI_INIT_CONFIG_DEFAULT();
 	ESP_ERROR_CHECK(esp_wifi_init(&init));
 	wifi_initialized = true;
+	ESP_ERROR_CHECK(esp_wifi_set_storage(WIFI_STORAGE_FLASH));
 	ESP_ERROR_CHECK(esp_event_handler_register(WIFI_EVENT, WIFI_EVENT_STA_DISCONNECTED, event, nullptr));
 	ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, event, nullptr));
 	ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
