@@ -1,0 +1,11 @@
+build/
+managed_components/
+sdkconfig*
+!sdkconfig.defaults
+
+# Local OS/editor files.
+.DS_Store
+*.swp
+*.swo
+.vscode/
+.idea/

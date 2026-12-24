@@ -1,0 +1,79 @@
+# AURORA 桌面 · ESP32-S3-Touch-AMOLED-2.16
+
+独立 Wi-Fi 版，应用使用 C++20。ESP32-S3 通过 HTTPS 访问 OpenAI，使用微雪 BSP 和 LVGL 9 显示 Codex 各时间窗口的已用百分比和重置时间。默认北京时间（UTC+8），每 120 秒刷新，达到 90% 变红。USB 只用于烧录或供电。无需运行 Python 服务，也无需复制电脑上的登录文件。
+
+## 目录结构
+
+- `main/main.cpp`：固件启动入口。
+- `main/system/`：桌面与应用生命周期、GPIO18、电源和显示驱动适配。
+- `main/apps/codex/`：额度查询、账号授权、配网与 Codex 界面。
+- `main/apps/audio/`：采音、VU、FFT、配色与音频界面。
+- `tests/codex/`、`tests/audio/`、`tests/desktop_preview/`：各模块测试与实际 LVGL 渲染测试。
+- `docs/`：音频使用说明与界面预览。
+
+## 桌面与应用切换
+
+桌面使用纯黑背景，无壁纸、渐变和图标阴影。根目录固件已整合四个桌面入口：**Codex** 额度表、**Spectrum** 实时频谱、**VU Dial** 指针表、**VU Bars** 灯柱表。开机先显示图标桌面，点图标进入应用；GPIO18 按键按下接地，启用内部上拉，稳定按下 35 ms 后返回桌面。按住不重复触发，在桌面按下保持桌面。PWR 仍用于关机，BOOT 保留配置清除用途。
+
+返回桌面或进入其他应用时，立即暂停离开页面的定时器、采音、FFT 和额度查询。后台保留 **60 秒**，期间返回可复用已有任务和界面；超过 60 秒仍未返回，则安全结束后台任务、删除界面和定时器并释放缓冲。再次打开会重新初始化，音频配色、增益、速度和冻结状态恢复默认。前台应用不会因运行超过一分钟被回收。
+
+三个音频入口共用一个采音引擎和界面：在 FFT／指针／灯柱之间切换只保留当前模式，离开整个音频应用一分钟后回收采音任务、FFT 分析缓冲和界面。FFT 大缓冲改为动态分配，可随应用回收；底层板级驱动句柄保留以便重建，不保留后台采音线程。音频应用原有的页内切换按钮仍可使用。
+
+Codex 首次打开才创建查询任务并启动网络。退出一分钟后会停止配网网页、NTP 和 Wi-Fi，释放账号在内存中的令牌、响应缓冲及查询任务，Wi-Fi 和登录配置仍保存在 NVS。再次进入时重新连接。回收使用协作退出，若恰有 HTTPS 请求或令牌写入正在执行，允许其安全收尾后再释放资源，避免强制删除持锁任务或丢失刷新令牌。首次打开 Codex 时看到 Hold BOOT 提示，可按原手势清除配置。
+
+显示沿用音频工程的全高双缓冲和局部刷新，SPI 单次传输限制为 8 行，TLS 分配使用 PSRAM，避免应用切换或联网时内部 DMA 内存不足造成残留。音频各模式、按键和配色见[音频应用说明](docs/audio.md)。
+
+桌面切换测试与预览（macOS；使用模拟 GPIO、采音和电源，实际 LVGL 桌面及应用界面）：
+
+```bash
+cmake -S tests/desktop_preview -B /tmp/amoled-launcher-test -G Ninja \
+	-DCMAKE_CXX_FLAGS="-isystem $(xcrun --show-sdk-path)/usr/include/c++/v1"
+cmake --build /tmp/amoled-launcher-test -j 8
+/tmp/amoled-launcher-test/desktop
+/tmp/amoled-launcher-test/audio-preview/preview
+```
+
+覆盖四个应用循环进入／退出、GPIO18 消抖与返回桌面、后台音频界面停止读取、重复打开不重复创建采音、迟到的 Codex 结果保持隐藏，以及一分钟回收边界、前台保护、反复回收后重开和原有音频界面局部刷新。桌面预览输出到 `/tmp/amoled-desktop.ppm`。桌面回归同时逐像素比较返回后的完整画面。另提供 `idf.py -DAURORA_DISPLAY_SELF_TEST=ON build` 诊断构建，在板上自动切换 Codex 与三个音频页面，实际等待后台一分钟后重新打开，整轮约 94 秒；发布前必须用 `idf.py -DAURORA_DISPLAY_SELF_TEST=OFF build` 关闭。USB 串口现已启用诊断日志。实际按键电平和画面观感仍需人工确认。
+
+## 烧录
+
+在工程根目录执行。首次烧录会改写分区表和应用，请先备份需要保留的原厂固件和数据。确认端口指向目标板。
+
+```bash
+source ../esp-idf-v6.1.1/export.sh
+idf.py build
+ls /dev/cu.usbmodem*
+idf.py -p /dev/cu.usbmodem1301 flash
+```
+
+## 首次设置
+
+1. 用手机相机扫描屏幕上的 Wi-Fi 二维码，确认加入 Codex-Meter 热点。若相机不支持，可用二维码下方的 16 位密码手动连接。每次开启热点时会重新生成密码和二维码。手机提示无互联网时选择保持连接。
+2. 在浏览器手动打开 http://192.168.4.1，输入家里 2.4 GHz Wi-Fi 的名称和密码。配网页只需要 Wi-Fi 信息。连接成功后热点关闭，板子通过 NTP 校时。
+3. 手机切回能上网的网络。打开 [OpenAI 设备授权页](https://auth.openai.com/codex/device)，输入板上显示的一次性代码。只授权自己正在操作的设备。按需在 ChatGPT 安全设置或工作区权限中启用[设备码登录](https://developers.openai.com/codex/auth/)。授权码有效期约 15 分钟。
+4. 等待屏幕显示双环用量表。环内显示已用百分比与重置倒计时，环下显示重置日期和时间。底部显示供电状态、电量和上次同步时间。可使用独立 USB 电源供电。登录失效需要重新授权。
+
+首次打开 Codex 后看到 Hold BOOT 提示时，立即按住 BOOT 至少 5 秒，然后松开，可清除本程序保存的登录和配网信息。不要在上电前按住 BOOT，以免进入下载模式。更换网络时若 20 秒内未连接，板子也会开启配网热点。
+
+## PWR 电源键
+
+短按板上的 PWR 键，请求 AXP2101 关闭主供电。再次按住 PWR 约半秒后松开，设备会重新启动并显示桌面，打开 Codex 后连接 Wi-Fi 并查询额度。关机期间不刷新，原有 Wi-Fi 和登录配置保留。BOOT 在首次打开 Codex 时的清除手势不变。
+
+固件通过 I²C 读取按键状态。每 200 毫秒检查一次，正在执行 HTTPS 请求时会等请求和令牌写入完成。接入 USB 时请以实际供电表现为准。如果显示 Still powered，说明电源没有切断。
+
+## 限制和排查
+
+- 实验性设备客户端。参考 [Codex 设备授权实现](https://github.com/openai/codex/blob/main/codex-rs/login/src/device_code_auth.rs)，直接访问 chatgpt.com/backend-api/wham/usage。该接口及设备登录可能变化或被服务端拒绝。没有使用 OpenAI API 计费接口。
+- HTTPS 使用 ESP-IDF 证书包校验。刷新令牌和 Wi-Fi 信息保存在板载 NVS。当前构建未启用 Flash 或 NVS 加密，具备物理访问权限的人可能读取凭据。仅在自己控制的设备上使用。转交设备前撤销账号会话并擦除 Flash。
+- 若一直显示 Syncing clock，检查网络能否访问 pool.ntp.org（UDP 123）。HTTP 401/403 需检查登录、工作区权限或服务端限制。HTTP 429 会等待 10 分钟。HTTP 200 仍报错代表响应缺少支持的额度窗口或内容无法解析。
+
+## 离线解析测试
+
+首次构建下载 cJSON 后，可在 Mac 运行以下命令。
+
+```bash
+j=managed_components/espressif__cjson/cJSON
+cc -I"$j" -c "$j/cJSON.c" -o /tmp/meter-json.o
+c++ -std=c++20 -isystem "$(xcrun --show-sdk-path)/usr/include/c++/v1" -Imain/apps/codex -I"$j" tests/codex/quota.cpp /tmp/meter-json.o -o /tmp/meter-test
+/tmp/meter-test
+```

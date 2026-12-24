@@ -1,0 +1,10 @@
+cmake_minimum_required(VERSION 3.16)
+project(desktop_preview C CXX)
+set(CMAKE_CXX_STANDARD 20)
+get_filename_component(ROOT "../.." ABSOLUTE)
+add_subdirectory("${ROOT}/tests/audio/ui_preview" audio-preview)
+add_executable(desktop desktop.cpp "${ROOT}/main/system/launcher.cpp" "${ROOT}/main/apps/codex/ui.cpp"
+	"${ROOT}/main/apps/audio/meter_ui.cpp" "${ROOT}/main/apps/audio/spectrum_ui.cpp")
+target_include_directories(desktop PRIVATE . "${ROOT}/tests/audio/ui_preview"
+	"${ROOT}/main/system" "${ROOT}/main/apps/codex" "${ROOT}/main/apps/audio" "${ROOT}/managed_components/espressif__cjson/cJSON")
+target_link_libraries(desktop PRIVATE lvgl)
