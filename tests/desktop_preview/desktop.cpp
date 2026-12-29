@@ -8,6 +8,7 @@
 #include "scanner.hpp"
 #include "motion.hpp"
 #include "sand_app.hpp"
+#include "../../main/apps/snake/model.hpp"
 #include "driver/gpio.h"
 #include "lvgl.h"
 #include <array>
@@ -143,20 +144,20 @@ int main()
 	});
 	assert(launcher::start(true));
 	auto *desktop = lv_screen_active();
-	std::array<lv_obj_t *, 8> icons{};
+	std::array<lv_obj_t *, 9> icons{};
 	unsigned count = 0;
 	for (uint32_t i = 0; i < lv_obj_get_child_count(safe_area::content(desktop)); ++i) {
 		auto *child = lv_obj_get_child(safe_area::content(desktop), i);
 		if (lv_obj_check_type(child, &lv_button_class))
 			icons.at(count++) = child;
 	}
-	assert(count == 8);
+	assert(count == 9);
 	assert(!launcher::codex_active() && !audio::active && audio::starts == 0);
 	lv_refr_now(display);
 	save("/tmp/amoled-desktop.ppm");
 	const auto desktop_pixels = pixels;
 	for (int cycle = 0; cycle < 5; ++cycle) {
-		for (int app = 0; app < 8; ++app) {
+		for (int app = 0; app < 9; ++app) {
 			lv_obj_send_event(icons[app], LV_EVENT_CLICKED, nullptr);
 			launcher::poll();
 			launcher::poll(); // Complete the cooperative Codex-to-scanner handoff.
@@ -189,7 +190,7 @@ int main()
 		}
 	}
 	assert(audio::starts == 1);
-	std::puts("Desktop: 40 app launches, GPIO18 debounce/Home, pause/resume, hidden Codex results passed");
+	std::puts("Desktop: 45 app launches, GPIO18 debounce/Home, pause/resume, hidden Codex results passed");
 	lv_obj_send_event(icons[5], LV_EVENT_CLICKED, nullptr);
 	launcher::poll();
 	assert(find_label(lv_screen_active(), "438 x 438 px"));
@@ -538,6 +539,86 @@ int main()
 	home();
 	assert(!wifi_scanner::active);
 	std::puts("WiFi: delayed driver handoff, select/measure/mark/reset, scan errors, lost target, and exit cleanup passed");
+
+	// Snake uses real press events: holding a direction must never repeat a move.
+	lv_obj_send_event(icons[8], LV_EVENT_CLICKED, nullptr);
+	launcher::poll();
+	click("Reset");
+	auto *snake_screen = lv_screen_active();
+	auto snake_pixel = [&](snake::Cell cell) {
+		lv_refr_now(display);
+		return rgb(42 + cell.x * 22 + 11, 75 + cell.y * 22 + 11);
+	};
+	assert(snake_pixel({5, 6}) == 0 && snake_pixel({9, 6}) == 0xff2424);
+	save("/tmp/amoled-snake.ppm");
+	auto *snake_pointer = lv_indev_create();
+	lv_indev_set_type(snake_pointer, LV_INDEV_TYPE_POINTER);
+	lv_indev_set_display(snake_pointer, display);
+	lv_indev_set_read_cb(snake_pointer, [](lv_indev_t *, lv_indev_data_t *data) {
+		data->point = pointer_position;
+		data->state = pointer_down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+	});
+	pointer_position = {393, 388};
+	pointer_down = true;
+	lv_indev_read(snake_pointer);
+	assert(snake_pixel({6, 6}) == 0 && snake_pixel({7, 6}) != 0);
+	advance(2000);
+	launcher::poll();
+	lv_indev_read(snake_pointer);
+	assert(snake_pixel({6, 6}) == 0 && snake_pixel({7, 6}) != 0);
+	pointer_down = false;
+	lv_indev_read(snake_pointer);
+	lv_indev_delete(snake_pointer);
+	constexpr const char *snake_keys[] = {LV_SYMBOL_UP, LV_SYMBOL_DOWN, LV_SYMBOL_LEFT, LV_SYMBOL_RIGHT};
+	auto snake_press = [&](snake::Direction direction) {
+		auto *key = lv_obj_get_parent(find_label(snake_screen, snake_keys[static_cast<int>(direction)]));
+		lv_obj_send_event(key, LV_EVENT_PRESSED, nullptr);
+	};
+	snake_press(snake::Direction::up);
+	assert(snake_pixel({6, 5}) == 0);
+	snake_press(snake::Direction::left);
+	assert(snake_pixel({5, 5}) == 0);
+	snake_press(snake::Direction::down);
+	assert(snake_pixel({5, 6}) == 0);
+	click("Reset");
+	snake::Model snake_model(static_cast<uint32_t>(timestamp));
+	int snake_steps = 0;
+	while (snake_model.phase() == snake::Phase::playing && ++snake_steps < 4000) {
+		const auto h = snake_model.segment(0);
+		const auto direction = h.x == 0 ? (h.y ? snake::Direction::up : snake::Direction::right)
+			: h.y % 2 == 0 ? (h.x == 17 ? snake::Direction::down : snake::Direction::right)
+			: h.x > 1 || h.y == 11 ? snake::Direction::left : snake::Direction::down;
+		assert(snake_model.step(direction));
+		snake_press(direction);
+		if (snake_model.score() == 1) {
+			assert(find_label(snake_screen, "BLACK > WHITE   1 / 15"));
+			assert(snake_pixel(snake_model.segment(0)) == 0x111111);
+		}
+	}
+	assert(snake_model.phase() == snake::Phase::won);
+	assert(find_label(snake_screen, "YOU WIN!  15 / 15"));
+	assert(snake_pixel(snake_model.segment(0)) == 0xffffff);
+	snake_press(snake::Direction::up);
+	assert(snake_pixel(snake_model.segment(0)) == 0xffffff);
+	save("/tmp/amoled-snake-win.ppm");
+	home();
+	advance(59000); launcher::poll();
+	lv_obj_send_event(icons[8], LV_EVENT_CLICKED, nullptr);
+	launcher::poll();
+	assert(lv_screen_active() == snake_screen && find_label(snake_screen, "YOU WIN!  15 / 15"));
+	click("Reset");
+	for (int i = 0; i < 7; ++i) snake_press(snake::Direction::up);
+	assert(find_label(snake_screen, "GAME OVER  0 / 15"));
+	snake_press(snake::Direction::right);
+	assert(snake_pixel({5, 0}) == 0);
+	home();
+	advance(60001); launcher::poll();
+	lv_obj_send_event(icons[8], LV_EVENT_CLICKED, nullptr);
+	launcher::poll();
+	assert(find_label(lv_screen_active(), "BLACK > WHITE   0 / 15"));
+	assert(snake_pixel({5, 6}) == 0);
+	home();
+	std::puts("Snake UI: four directions, held pointer, red food, grayscale steps, white victory, frozen end states, reset, Home, retention and reclaim passed");
 
 	// Render all Codex states with explicit mock data; no network or real credentials.
 	ui::activate(true);

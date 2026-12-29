@@ -11,12 +11,13 @@
 - `main/apps/wifi/`：WiFi 扫描、覆盖检测、信号统计与界面。
 - `main/apps/sand/`：重力沙盒、细沙模拟与 QMI8658 加速度读取。
 - `main/apps/hourglass/`：电子沙漏、稳定翻转识别与单调时钟计时。
-- `tests/codex/`、`tests/audio/`、`tests/wifi/`、`tests/sand/`、`tests/hourglass/`、`tests/desktop_preview/`：各模块测试与实际 LVGL 渲染测试。
+- `main/apps/snake/`：按键步进贪吃蛇、红色食物与蛇头变白胜利。
+- `tests/codex/`、`tests/audio/`、`tests/wifi/`、`tests/sand/`、`tests/hourglass/`、`tests/snake/`、`tests/desktop_preview/`：各模块测试与实际 LVGL 渲染测试。
 - `docs/`：音频使用说明与界面预览。
 
 ## 桌面与应用切换
 
-桌面使用纯黑背景，无顶部标识、底部按键提示、屏幕内边距、壁纸、渐变和图标阴影。图标为保留圆角的正方形，名称在图标下方居中，网格整体左右对称，各列等间距；按每行从左到右排满再换行，最后一行沿用第一列起点，不单独居中。桌面和全部应用统一使用屏幕最大内接安全正方形，内部 padding 为 0。安全区采用人工实屏测量结果，由 `main/system/safe_area.hpp` 的 `calibrated_size` 统一指定为 438×438；在 480×480 面板上居中，原点为 (21,21)，四边各留 21px，不再通过估算圆角半径推算。业务页面、图表、配网二维码和 WiFi 弹出列表均在此范围内布局；Screen Test 校准页直接使用完整屏幕，以便测量物理裁切边界。安全区内每行四个图标，网格按图标外框贴齐安全区左右边界，名称独立居中并限制在安全区内，不增加统一外边距；新增应用沿网格顺序接着排。根目录固件已整合八个桌面入口：**Codex** 额度表、**Spectrum** 实时频谱、**VU Dial** 指针表、**VU Bars** 灯柱表、**WiFi Test** 信号覆盖检测、**Screen Test** 屏幕安全区校准、**Sand** 重力沙盒、**Hourglass** 电子沙漏。开机先显示图标桌面，点图标进入应用；GPIO18 按键按下接地，启用内部上拉，稳定按下 35 ms 后返回桌面。按住不重复触发，在桌面按下保持桌面。PWR 仍用于关机，BOOT 保留配置清除用途。
+桌面使用纯黑背景，无顶部标识、底部按键提示、屏幕内边距、壁纸、渐变和图标阴影。图标为保留圆角的正方形，名称在图标下方居中，网格整体左右对称，各列等间距；按每行从左到右排满再换行，最后一行沿用第一列起点，不单独居中。桌面和全部应用统一使用屏幕最大内接安全正方形，内部 padding 为 0。安全区采用人工实屏测量结果，由 `main/system/safe_area.hpp` 的 `calibrated_size` 统一指定为 438×438；在 480×480 面板上居中，原点为 (21,21)，四边各留 21px，不再通过估算圆角半径推算。业务页面、图表、配网二维码和 WiFi 弹出列表均在此范围内布局；Screen Test 校准页直接使用完整屏幕，以便测量物理裁切边界。安全区内每行四个图标，网格按图标外框贴齐安全区左右边界，名称独立居中并限制在安全区内，不增加统一外边距；新增应用沿网格顺序接着排。根目录固件已整合九个桌面入口：**Codex** 额度表、**Spectrum** 实时频谱、**VU Dial** 指针表、**VU Bars** 灯柱表、**WiFi Test** 信号覆盖检测、**Screen Test** 屏幕安全区校准、**Sand** 重力沙盒、**Hourglass** 电子沙漏、**Snake** 贪吃蛇。开机先显示图标桌面，点图标进入应用；GPIO18 按键按下接地，启用内部上拉，稳定按下 35 ms 后返回桌面。按住不重复触发，在桌面按下保持桌面。PWR 仍用于关机，BOOT 保留配置清除用途。
 
 返回桌面或进入其他应用时，立即暂停离开页面的定时器、采音、FFT 和额度查询。后台保留 **60 秒**，期间返回可复用已有任务和界面；超过 60 秒仍未返回，则安全结束后台任务、删除界面和定时器并释放缓冲。再次打开会重新初始化，音频配色、增益、速度和冻结状态恢复默认。前台应用不会因运行超过一分钟被回收。
 
@@ -36,7 +37,7 @@ cmake --build /tmp/amoled-launcher-test -j 8
 /tmp/amoled-launcher-test/audio-preview/preview
 ```
 
-覆盖八个应用循环进入／退出、GPIO18 消抖与返回桌面、后台音频界面停止读取、重复打开不重复创建采音、迟到的 Codex 结果保持隐藏，以及一分钟回收边界、前台保护、反复回收后重开和原有音频界面局部刷新。桌面预览输出到 `/tmp/amoled-desktop.ppm`，WiFi 模拟测量预览输出到 `/tmp/amoled-wifi.ppm`。桌面回归同时逐像素比较返回后的完整画面。另提供 `idf.py -DAURORA_DISPLAY_SELF_TEST=ON build` 诊断构建，在板上自动切换 Codex 与三个音频页面，实际等待后台一分钟后重新打开，整轮约 94 秒；发布前必须用 `idf.py -DAURORA_DISPLAY_SELF_TEST=OFF build` 关闭。USB 串口现已启用诊断日志。实际按键电平和画面观感仍需人工确认。
+覆盖九个应用循环进入／退出、GPIO18 消抖与返回桌面、后台音频界面停止读取、重复打开不重复创建采音、迟到的 Codex 结果保持隐藏，以及一分钟回收边界、前台保护、反复回收后重开和原有音频界面局部刷新。桌面预览输出到 `/tmp/amoled-desktop.ppm`，WiFi 模拟测量预览输出到 `/tmp/amoled-wifi.ppm`。桌面回归同时逐像素比较返回后的完整画面。另提供 `idf.py -DAURORA_DISPLAY_SELF_TEST=ON build` 诊断构建，在板上自动切换 Codex 与三个音频页面，实际等待后台一分钟后重新打开，整轮约 94 秒；发布前必须用 `idf.py -DAURORA_DISPLAY_SELF_TEST=OFF build` 关闭。USB 串口现已启用诊断日志。实际按键电平和画面观感仍需人工确认。
 
 ## 重力沙盒
 
@@ -63,6 +64,25 @@ ctest --test-dir /tmp/amoled-sand-tests --output-on-failure
 
 覆盖零偏与噪声下的平放静止、稳定采样校准、移动拒绝、启停迟滞、四个实机倾斜方向的传感器映射、六种重力方向、挡板阻挡、画擦与拨动、随机打散、沙粒守恒和重置。桌面回归另外使用模拟 IMU 与真实 LVGL 指针事件验证平放校准与保存、失败与取消、静止画面保持、沙盒拖画、擦除、模式切换、退出暂停、后台回收及传感器丢失和恢复，预览输出到 `/tmp/amoled-sand.ppm`。
 
+## 贪吃蛇
+
+桌面打开 **Snake**。屏幕下方的 **↑、↓、←、→** 四个触摸方向键每按下一次走一格，长按不连走，松手后再次按下才走下一格。蛇不会自动移动，反向进入脖子的操作会忽略。
+
+蛇头初始为纯黑色，蛇身为深绿色，食物为红色方块。每吃一个红色方块，蛇增长一格，蛇头 RGB 三个通道各增加 17；吃满 **15 个**后蛇头成为纯白色（`#ffffff`），显示 **YOU WIN!**。撞墙或撞到蛇身显示 **GAME OVER**，胜负后方向键不再移动；点击右上角 **Reset** 重新开始。
+
+棋盘为 18×12 格，页面完整放在 438×438 安全区内。GPIO18 返回桌面，后台保留进度 60 秒，再次进入可继续；超时回收页面，之后进入重新开局。
+
+逻辑测试（macOS）：
+
+```bash
+cmake -S tests/snake -B /tmp/amoled-snake-tests -G Ninja \
+	-DCMAKE_CXX_FLAGS="-isystem $(xcrun --show-sdk-path)/usr/include/c++/v1"
+cmake --build /tmp/amoled-snake-tests
+ctest --test-dir /tmp/amoled-snake-tests --output-on-failure
+```
+
+覆盖移动、反向忽略、增长、尾格让位、撞墙、自撞、食物避开蛇身、100 个随机种子的完整通关、胜负冻结和重置。桌面 LVGL 回归另验证四个方向、真实触摸长按只走一步、食物颜色、蛇头灰阶与纯白胜利、返回桌面、后台保留和回收。预览输出到 `/tmp/amoled-snake.ppm` 和 `/tmp/amoled-snake-win.ppm`。
+
 ## 电子沙漏
 
 桌面打开 **Hourglass**，默认 **1 分钟**。先将设备竖起、屏幕朝向自己，保持约半秒，让设备识别上下方向；然后像翻真实沙漏一样，将屏幕上沿和下沿对调，稳定约 250 ms 后自动开始计时。翻转指屏幕平面内的上下颠倒，使用板载加速度计判断；将屏幕正反面翻过去不作为开始手势。初次打开和单纯拿起不会直接启动，轻晃、短暂抖动和强加速度不会被视为翻转。
@@ -86,7 +106,7 @@ cmake --build /tmp/amoled-hourglass-tests
 ctest --test-dir /tmp/amoled-hourglass-tests --output-on-failure
 ```
 
-覆盖稳定翻转与重新计时、抖动与摇晃拒绝、准确倒计时、平放暂停与继续、手动控制、计时完成、传感器丢失及退出暂停。桌面回归同时验证八个入口循环切换、沙漏倒置后的真实指针输入、时长设置、前台 IMU 保护与后台回收。模拟预览输出到 `/tmp/amoled-hourglass.ppm`、`/tmp/amoled-hourglass-flipped.ppm` 和 `/tmp/amoled-hourglass-done.ppm`；实际翻转手感和实屏旋转表现仍需上板确认。
+覆盖稳定翻转与重新计时、抖动与摇晃拒绝、准确倒计时、平放暂停与继续、手动控制、计时完成、传感器丢失及退出暂停。桌面回归同时验证九个入口循环切换、沙漏倒置后的真实指针输入、时长设置、前台 IMU 保护与后台回收。模拟预览输出到 `/tmp/amoled-hourglass.ppm`、`/tmp/amoled-hourglass-flipped.ppm` 和 `/tmp/amoled-hourglass-done.ppm`；实际翻转手感和实屏旋转表现仍需上板确认。
 
 ## 屏幕安全区校准
 

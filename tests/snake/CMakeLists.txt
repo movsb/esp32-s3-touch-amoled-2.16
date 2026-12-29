@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.16)
+project(snake_tests CXX)
+set(CMAKE_CXX_STANDARD 20)
+add_executable(snake model.cpp)
+target_include_directories(snake PRIVATE ../../main/apps/snake)
+target_compile_options(snake PRIVATE -Wall -Wextra -Werror -UNDEBUG)
+enable_testing()
+add_test(NAME model COMMAND snake)
