@@ -12,12 +12,13 @@
 - `main/apps/sand/`：重力沙盒、细沙模拟与 QMI8658 加速度读取。
 - `main/apps/hourglass/`：电子沙漏、稳定翻转识别与单调时钟计时。
 - `main/apps/snake/`：按键步进贪吃蛇、红色食物与蛇头变白胜利。
+- `main/apps/nes/`：Anemoia CPU/PPU/APU、内嵌 Mapper 0 ROM 与多点按键。
 - `tests/codex/`、`tests/audio/`、`tests/wifi/`、`tests/sand/`、`tests/hourglass/`、`tests/snake/`、`tests/desktop_preview/`：各模块测试与实际 LVGL 渲染测试。
 - `docs/`：音频使用说明与界面预览。
 
 ## 桌面与应用切换
 
-桌面使用纯黑背景，无顶部标识、底部按键提示、屏幕内边距、壁纸、渐变和图标阴影。图标为保留圆角的正方形，名称在图标下方居中，网格整体左右对称，各列等间距；按每行从左到右排满再换行，最后一行沿用第一列起点，不单独居中。桌面和全部应用统一使用屏幕最大内接安全正方形，内部 padding 为 0。安全区采用人工实屏测量结果，由 `main/system/safe_area.hpp` 的 `calibrated_size` 统一指定为 438×438；在 480×480 面板上居中，原点为 (21,21)，四边各留 21px，不再通过估算圆角半径推算。业务页面、图表、配网二维码和 WiFi 弹出列表均在此范围内布局；Screen Test 校准页直接使用完整屏幕，以便测量物理裁切边界。安全区内每行四个图标，网格按图标外框贴齐安全区左右边界，名称独立居中并限制在安全区内，不增加统一外边距；新增应用沿网格顺序接着排。根目录固件已整合九个桌面入口：**Codex** 额度表、**Spectrum** 实时频谱、**VU Dial** 指针表、**VU Bars** 灯柱表、**WiFi Test** 信号覆盖检测、**Screen Test** 屏幕安全区校准、**Sand** 重力沙盒、**Hourglass** 电子沙漏、**Snake** 贪吃蛇。开机先显示图标桌面，点图标进入应用；GPIO18 按键按下接地，启用内部上拉，稳定按下 35 ms 后返回桌面。按住不重复触发，在桌面按下保持桌面。PWR 仍用于关机，BOOT 保留配置清除用途。
+桌面使用纯黑背景，无顶部标识、底部按键提示、屏幕内边距、壁纸、渐变和图标阴影。图标为保留圆角的正方形，名称在图标下方居中，网格整体左右对称，各列等间距；按每行从左到右排满再换行，最后一行沿用第一列起点，不单独居中。桌面和全部应用统一使用屏幕最大内接安全正方形，内部 padding 为 0。安全区采用人工实屏测量结果，由 `main/system/safe_area.hpp` 的 `calibrated_size` 统一指定为 438×438；在 480×480 面板上居中，原点为 (21,21)，四边各留 21px，不再通过估算圆角半径推算。业务页面、图表、配网二维码和 WiFi 弹出列表均在此范围内布局；Screen Test 校准页直接使用完整屏幕，以便测量物理裁切边界。安全区内每行四个图标，网格按图标外框贴齐安全区左右边界，名称独立居中并限制在安全区内，不增加统一外边距；新增应用沿网格顺序接着排。根目录固件已整合十个桌面入口：**Codex** 额度表、**Spectrum** 实时频谱、**VU Dial** 指针表、**VU Bars** 灯柱表、**WiFi Test** 信号覆盖检测、**Screen Test** 屏幕安全区校准、**Sand** 重力沙盒、**Hourglass** 电子沙漏、**FC** 模拟器测试、**Snake** 贪吃蛇。开机先显示图标桌面，点图标进入应用；GPIO18 按键按下接地，启用内部上拉，稳定按下 35 ms 后返回桌面。按住不重复触发，在桌面按下保持桌面。PWR 仍用于关机，BOOT 保留配置清除用途。
 
 返回桌面或进入其他应用时，立即暂停离开页面的定时器、采音、FFT 和额度查询。后台保留 **60 秒**，期间返回可复用已有任务和界面；超过 60 秒仍未返回，则安全结束后台任务、删除界面和定时器并释放缓冲。再次打开会重新初始化，音频配色、增益、速度和冻结状态恢复默认。前台应用不会因运行超过一分钟被回收。
 
@@ -37,7 +38,36 @@ cmake --build /tmp/amoled-launcher-test -j 8
 /tmp/amoled-launcher-test/audio-preview/preview
 ```
 
-覆盖九个应用循环进入／退出、GPIO18 消抖与返回桌面、后台音频界面停止读取、重复打开不重复创建采音、迟到的 Codex 结果保持隐藏，以及一分钟回收边界、前台保护、反复回收后重开和原有音频界面局部刷新。桌面预览输出到 `/tmp/amoled-desktop.ppm`，WiFi 模拟测量预览输出到 `/tmp/amoled-wifi.ppm`。桌面回归同时逐像素比较返回后的完整画面。另提供 `idf.py -DAURORA_DISPLAY_SELF_TEST=ON build` 诊断构建，在板上自动切换 Codex 与三个音频页面，实际等待后台一分钟后重新打开，整轮约 94 秒；发布前必须用 `idf.py -DAURORA_DISPLAY_SELF_TEST=OFF build` 关闭。USB 串口现已启用诊断日志。实际按键电平和画面观感仍需人工确认。
+覆盖十个应用循环进入／退出、GPIO18 消抖与返回桌面、后台音频界面停止读取、重复打开不重复创建采音、迟到的 Codex 结果保持隐藏，以及一分钟回收边界、前台保护、反复回收后重开和原有音频界面局部刷新。桌面预览输出到 `/tmp/amoled-desktop.ppm`，WiFi 模拟测量预览输出到 `/tmp/amoled-wifi.ppm`。桌面回归同时逐像素比较返回后的完整画面。另提供 `idf.py -DAURORA_DISPLAY_SELF_TEST=ON build` 诊断构建，在板上自动切换 Codex 与三个音频页面，实际等待后台一分钟后重新打开，整轮约 94 秒；发布前必须用 `idf.py -DAURORA_DISPLAY_SELF_TEST=OFF build` 关闭。USB 串口现已启用诊断日志。实际按键电平和画面观感仍需人工确认。
+
+
+## FC 模拟器测试
+
+桌面打开 **FC**，直接运行内嵌的唯一一个 `roms/smb.nes`，无 ROM 选择页面，不使用 SD 卡或网络。当前测试文件经用户授权从本地仓库复制，Git 忽略 ROM；重新克隆工程后需补回一个文件再构建。构建脚本拒绝多个 ROM、不支持的 Mapper、非 NTSC、无效头和截断文件。
+
+当前固件完整采用 [Shim06/Anemoia-ESP32](https://github.com/Shim06/Anemoia-ESP32) 的 CPU、PPU、APU 和 Mapper 0，未混用其他模拟器核心。原始 256×240 RGB565 图像不缩放；APU 通过板载 ES8311 以 44.1 kHz、16 位单声道输出。当前只开放 **Mapper 0（NROM）** 测试 ROM。固定版本、适配范围与 GPL-3.0 许可证见 [Anemoia 说明](main/apps/nes/anemoia/README.md)。
+
+- **方向盘 / A / B / SELECT / START**：方向区为 180×156，支持按住、滑动及斜方向，多根手指独立合并与释放。触控驱动保留硬件触点 ID，LVGL 启用五个独立指针，实际面板上报触点数需人工确认。
+- **Pause / Resume**：暂停、继续模拟；**Reset**：重置游戏。**− / + / Mute** 调整或静音扬声器。
+- GPIO18 返回桌面立即暂停并释放音频设备。60 秒内重开保持暂停，点击 Resume 继续；后台满一分钟释放核心工作内存、两个任务和显示缓冲，之后打开重新运行 ROM。
+
+直接 `idf.py build flash` 即使用 Anemoia，工程仅保留这一套模拟器核心。
+
+离线测试：
+
+```bash
+cmake -S tests/nes -B /tmp/amoled-fc-tests -G Ninja \
+	-DCMAKE_CXX_FLAGS="-isystem $(xcrun --show-sdk-path)/usr/include/c++/v1"
+cmake --build /tmp/amoled-fc-tests
+ctest --test-dir /tmp/amoled-fc-tests --output-on-failure
+/tmp/amoled-fc-tests/anemoia_test roms/smb.nes
+```
+
+Anemoia 测试覆盖 CPU/RAM、手柄串行读取、脉冲 APU、反复加载释放、复位及无效 ROM，并使用本地 ROM 运行 600 帧、按 Start、验证非空白画面及非零音频。桌面回归使用真实 LVGL 指针验证三指组合、大方向盘滑动、音量静音、复位、暂停和后台回收；预览 `/tmp/amoled-fc.ppm` 使用模拟色块。
+
+ESP32-S3 实机在相同 ROM、开启声音时测得 Anemoia 约 **50～52 FPS**（约 15.7～16.7 ms 核心耗时/模拟帧），UI 每两帧发布一次，显示刷新约 25～26 FPS。日志确认 44.1 kHz codec 初始化及非零 APU PCM 写入成功。
+
+`idf.py -DAURORA_FC_SELF_TEST=ON build flash` 会开机自动进入 FC，在第 180～183 帧按 Start，用于固定场景的板上帧率检查。正常使用应通过 `idf.py -DAURORA_FC_SELF_TEST=OFF build flash` 关闭自动测试。
 
 ## 重力沙盒
 
@@ -106,7 +136,7 @@ cmake --build /tmp/amoled-hourglass-tests
 ctest --test-dir /tmp/amoled-hourglass-tests --output-on-failure
 ```
 
-覆盖稳定翻转与重新计时、抖动与摇晃拒绝、准确倒计时、平放暂停与继续、手动控制、计时完成、传感器丢失及退出暂停。桌面回归同时验证九个入口循环切换、沙漏倒置后的真实指针输入、时长设置、前台 IMU 保护与后台回收。模拟预览输出到 `/tmp/amoled-hourglass.ppm`、`/tmp/amoled-hourglass-flipped.ppm` 和 `/tmp/amoled-hourglass-done.ppm`；实际翻转手感和实屏旋转表现仍需上板确认。
+覆盖稳定翻转与重新计时、抖动与摇晃拒绝、准确倒计时、平放暂停与继续、手动控制、计时完成、传感器丢失及退出暂停。桌面回归同时验证十个入口循环切换、沙漏倒置后的真实指针输入、时长设置、前台 IMU 保护与后台回收。模拟预览输出到 `/tmp/amoled-hourglass.ppm`、`/tmp/amoled-hourglass-flipped.ppm` 和 `/tmp/amoled-hourglass-done.ppm`；实际翻转手感和实屏旋转表现仍需上板确认。
 
 ## 屏幕安全区校准
 

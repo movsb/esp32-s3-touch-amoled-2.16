@@ -9,3 +9,7 @@ sdkconfig*
 *.swo
 .vscode/
 .idea/
+
+# Local games are embedded by the build, not committed.
+roms/*.[nN][eE][sS]
+__pycache__/

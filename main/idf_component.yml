@@ -6,3 +6,6 @@ dependencies:
     version: "9.*"
     public: true
   espressif/cjson: "^1.7.19"
+  waveshare/esp_lcd_touch_cst9217:
+    version: "^2.0.0"
+    override_path: "../components/waveshare__esp_lcd_touch_cst9217"

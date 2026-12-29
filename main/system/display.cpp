@@ -68,8 +68,8 @@ bool start()
 	input.handle = touch;
 	input.scale.x = 1;
 	input.scale.y = 1;
-	input.multi_touch.mode = ESP_LV_ADAPTER_TOUCH_MODE_SINGLE;
-	input.multi_touch.pointers = 1;
+	input.multi_touch.mode = ESP_LV_ADAPTER_TOUCH_MODE_MULTI_CONTROL;
+	input.multi_touch.pointers = 5;
 	if (!esp_lv_adapter_register_touch(&input))
 		return false;
 	// Program brightness before the LVGL worker can submit SPI transactions.

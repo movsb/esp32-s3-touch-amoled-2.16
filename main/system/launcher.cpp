@@ -9,6 +9,7 @@
 #include "wifi_app.hpp"
 #include "sand_app.hpp"
 #include "hourglass_app.hpp"
+#include "nes_app.hpp"
 #include "snake_app.hpp"
 #include "bsp/esp-bsp.h"
 #include "driver/gpio.h"
@@ -25,7 +26,7 @@
 
 namespace launcher {
 namespace {
-enum App { home, codex, fft, dial, bars, wifi, calibration, sandbox, hourglass, snake };
+enum App { home, codex, fft, dial, bars, wifi, calibration, sandbox, hourglass, nes, snake };
 bool is_audio(App app) { return app >= fft && app <= bars; }
 std::atomic<int> requested{home};
 EventGroupHandle_t events;
@@ -103,6 +104,12 @@ void switch_to(App next)
 	xEventGroupClearBits(events, codex_running);
 	if (is_audio(current) && audio_ready)
 		audio::set_active(false);
+	// Microphone and speaker share the BSP I2S clock. Close playback before capture opens.
+	if (current == nes) {
+		esp_lv_adapter_lock(-1);
+		nes_app::pause();
+		esp_lv_adapter_unlock();
+	}
 	if (is_audio(next) && !audio_attempted) {
 		audio_attempted = true;
 		audio_ready = audio::start();
@@ -137,6 +144,8 @@ void switch_to(App next)
 		hourglass_app::start();
 	} else if (next == snake) {
 		snake_app::start();
+	} else if (next == nes) {
+		nes_app::start();
 	} else if (next == sandbox) {
 		sand_app::start();
 	} else if (next == calibration) {
@@ -204,6 +213,7 @@ bool start(bool power_ok)
 		{calibration, "Screen Test", LV_SYMBOL_PLUS, 0x68798c},
 		{sandbox, "Sand", LV_SYMBOL_SHUFFLE, 0x396ea8},
 		{hourglass, "Hourglass", LV_SYMBOL_REFRESH, 0x9a723b},
+		{nes, "FC", LV_SYMBOL_PLAY, 0xb33e59},
 		{snake, "Snake", LV_SYMBOL_RIGHT, 0x397c62},
 	};
 	constexpr int icon_size = 82;
@@ -242,6 +252,9 @@ bool start(bool power_ok)
 	}
 	lv_screen_load(desktop);
 	esp_lv_adapter_unlock();
+#ifdef AURORA_FC_SELF_TEST
+	requested.store(nes);
+#endif
 	return true;
 }
 
@@ -249,6 +262,7 @@ void poll()
 {
 	sand_app::poll();
 	hourglass_app::poll();
+	nes_app::poll();
 	snake_app::poll();
 	const auto cleanup_time = esp_timer_get_time();
 	if (codex_deadline && cleanup_time >= codex_deadline && current != codex) {

@@ -8,6 +8,8 @@
 #include "scanner.hpp"
 #include "motion.hpp"
 #include "sand_app.hpp"
+#include "engine.hpp"
+#include "runtime.hpp"
 #include "../../main/apps/snake/model.hpp"
 #include "driver/gpio.h"
 #include "lvgl.h"
@@ -16,6 +18,11 @@
 #include <cstdio>
 #include <cstring>
 
+namespace fc_runtime {
+	extern bool active, loaded;
+	extern uint8_t pad;
+	extern int volume, frames, stops, resets;
+}
 static int64_t timestamp = 1000000;
 int64_t esp_timer_get_time() { return timestamp; }
 namespace audio {
@@ -144,20 +151,20 @@ int main()
 	});
 	assert(launcher::start(true));
 	auto *desktop = lv_screen_active();
-	std::array<lv_obj_t *, 9> icons{};
+	std::array<lv_obj_t *, 10> icons{};
 	unsigned count = 0;
 	for (uint32_t i = 0; i < lv_obj_get_child_count(safe_area::content(desktop)); ++i) {
 		auto *child = lv_obj_get_child(safe_area::content(desktop), i);
 		if (lv_obj_check_type(child, &lv_button_class))
 			icons.at(count++) = child;
 	}
-	assert(count == 9);
+	assert(count == 10);
 	assert(!launcher::codex_active() && !audio::active && audio::starts == 0);
 	lv_refr_now(display);
 	save("/tmp/amoled-desktop.ppm");
 	const auto desktop_pixels = pixels;
 	for (int cycle = 0; cycle < 5; ++cycle) {
-		for (int app = 0; app < 9; ++app) {
+		for (int app = 0; app < 10; ++app) {
 			lv_obj_send_event(icons[app], LV_EVENT_CLICKED, nullptr);
 			launcher::poll();
 			launcher::poll(); // Complete the cooperative Codex-to-scanner handoff.
@@ -190,7 +197,7 @@ int main()
 		}
 	}
 	assert(audio::starts == 1);
-	std::puts("Desktop: 45 app launches, GPIO18 debounce/Home, pause/resume, hidden Codex results passed");
+	std::puts("Desktop: 50 app launches, GPIO18 debounce/Home, pause/resume, hidden Codex results passed");
 	lv_obj_send_event(icons[5], LV_EVENT_CLICKED, nullptr);
 	launcher::poll();
 	assert(find_label(lv_screen_active(), "438 x 438 px"));
@@ -540,8 +547,74 @@ int main()
 	assert(!wifi_scanner::active);
 	std::puts("WiFi: delayed driver handoff, select/measure/mark/reset, scan errors, lost target, and exit cleanup passed");
 
-	// Snake uses real press events: holding a direction must never repeat a move.
+	// Exercise independent LVGL pointer devices against the actual FC controls.
 	lv_obj_send_event(icons[8], LV_EVENT_CLICKED, nullptr);
+	launcher::poll();
+	assert(fc_runtime::loaded && fc_runtime::active); // Cold entry auto-starts the only ROM.
+	struct Finger { lv_point_t point; bool down = false; lv_indev_t *input = nullptr; };
+	std::array<Finger, 3> fingers{};
+	for (auto &finger : fingers) {
+		finger.input = lv_indev_create();
+		lv_indev_set_type(finger.input, LV_INDEV_TYPE_POINTER);
+		lv_indev_set_display(finger.input, display);
+		lv_indev_set_user_data(finger.input, &finger);
+		lv_indev_set_read_cb(finger.input, [](lv_indev_t *input, lv_indev_data_t *data) {
+			const auto *finger = static_cast<Finger *>(lv_indev_get_user_data(input));
+			data->point = finger->point;
+			data->state = finger->down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+		});
+	}
+	auto touch = [&](int index, int x, int y, bool down) {
+		auto &finger = fingers[index];
+		finger.point = {x + 21, y + 21};
+		finger.down = down;
+		lv_indev_read(finger.input);
+	};
+	advance(50);
+	touch(0, 170, 360, true);
+	touch(1, 400, 375, true);
+	touch(2, 320, 375, true);
+	assert(fc_runtime::pad == (fc::right | fc::a | fc::b));
+	touch(1, 400, 375, false);
+	assert(fc_runtime::pad == (fc::right | fc::b));
+	touch(0, 20, 300, true); // Slide directly to up-left without lifting.
+	assert(fc_runtime::pad == (fc::up | fc::left | fc::b));
+	touch(2, 320, 375, false);
+	touch(0, 20, 300, false);
+	assert(fc_runtime::pad == 0);
+	for (auto &finger : fingers) lv_indev_delete(finger.input);
+	click("Mute");
+	assert(fc_runtime::volume == 0);
+	click("Mute");
+	assert(fc_runtime::volume == 40);
+	const auto resets = fc_runtime::resets;
+	click("Reset");
+	assert(fc_runtime::resets == resets + 1);
+	advance(50);
+	launcher::poll();
+	save("/tmp/amoled-fc.ppm");
+	click("Pause");
+	assert(!fc_runtime::active && fc_runtime::pad == 0);
+	const auto fc_frames = fc_runtime::frames;
+	advance(100);
+	launcher::poll();
+	assert(fc_runtime::frames == fc_frames);
+	home();
+	const auto fc_stops = fc_runtime::stops;
+	advance(59000);
+	launcher::poll();
+	assert(fc_runtime::loaded && fc_runtime::stops == fc_stops);
+	advance(1001);
+	launcher::poll();
+	assert(!fc_runtime::loaded && fc_runtime::stops == fc_stops + 1);
+	lv_obj_send_event(icons[8], LV_EVENT_CLICKED, nullptr);
+	launcher::poll();
+	assert(fc_runtime::loaded && fc_runtime::active);
+	home();
+	std::puts("FC UI: auto launch, three-finger input, diagonal drag, volume/mute, reset, pause, Home and 60s cleanup passed");
+
+	// Snake uses real press events: holding a direction must never repeat a move.
+	lv_obj_send_event(icons[9], LV_EVENT_CLICKED, nullptr);
 	launcher::poll();
 	click("Reset");
 	auto *snake_screen = lv_screen_active();
@@ -603,7 +676,7 @@ int main()
 	save("/tmp/amoled-snake-win.ppm");
 	home();
 	advance(59000); launcher::poll();
-	lv_obj_send_event(icons[8], LV_EVENT_CLICKED, nullptr);
+	lv_obj_send_event(icons[9], LV_EVENT_CLICKED, nullptr);
 	launcher::poll();
 	assert(lv_screen_active() == snake_screen && find_label(snake_screen, "YOU WIN!  15 / 15"));
 	click("Reset");
@@ -613,7 +686,7 @@ int main()
 	assert(snake_pixel({5, 0}) == 0);
 	home();
 	advance(60001); launcher::poll();
-	lv_obj_send_event(icons[8], LV_EVENT_CLICKED, nullptr);
+	lv_obj_send_event(icons[9], LV_EVENT_CLICKED, nullptr);
 	launcher::poll();
 	assert(find_label(lv_screen_active(), "BLACK > WHITE   0 / 15"));
 	assert(snake_pixel({5, 6}) == 0);

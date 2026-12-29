@@ -92,7 +92,7 @@ dependencies:
       require: private
       version: '>=4.4.2'
     source:
-      registry_url: https://components.espressif.com
+      registry_url: https://components.espressif.com/
       type: service
     version: 1.2.1
   espressif/esp_lv_decoder:
@@ -379,23 +379,18 @@ dependencies:
     - esp32s3
     version: 2.0.2
   waveshare/esp_lcd_touch_cst9217:
-    component_hash: f755f8e3ae61df23413256a6a447e367a4b844538229c183ff0e89dbbdc15319
-    dependencies:
-    - name: espressif/esp_lcd_touch
-      registry_url: https://components.espressif.com
-      require: public
-      version: ^1.1.0
-    - name: idf
-      require: private
-      version: '>=4.4.2'
+    dependencies: []
     source:
-      registry_url: https://components.espressif.com
-      type: service
+      path: components/waveshare__esp_lcd_touch_cst9217
+      type: local
     version: 2.0.0
 direct_dependencies:
 - espressif/cjson
+- espressif/esp_lcd_touch
+- idf
 - lvgl/lvgl
 - waveshare/esp32_s3_touch_amoled_2_16
-manifest_hash: b5ddd44ae69d97388958d2e5004b2e1e3b5486a492cf383008facaf0f118565a
+- waveshare/esp_lcd_touch_cst9217
+manifest_hash: 47b2d0ddbbbfe1d43f53a745df91179617f9589f660e77cf278a07333b828fde
 target: esp32s3
 version: 3.0.0
